@@ -8,7 +8,9 @@ from django.shortcuts import render
 from django.views.decorators.cache import cache_control
 
 from .models import BusRoute
-from .utils import normalize_route_number
+from .utils import compute_scheduled_estimate, normalize_route_number
+
+QUICK_ROUTE_CHIPS = ["70V", "21G", "M70", "27B", "570", "18A"]
 
 
 def index(request: HttpRequest) -> HttpResponse:
@@ -21,17 +23,21 @@ def index(request: HttpRequest) -> HttpResponse:
             "short_name": "NammaVandi",
             "chennai_lat": 13.0827,
             "chennai_lng": 80.2707,
+            "quick_routes": QUICK_ROUTE_CHIPS,
         },
     )
 
 
 def route_info(request: HttpRequest, route_number: str) -> JsonResponse:
-    """Return configured BusRoute metadata and ordered stops (no fake GPS data)."""
+    """
+    Return configured BusRoute metadata, ordered stops, and the current
+    IST scheduled timetable fallback estimate (case-insensitive).
+    """
     normalized = normalize_route_number(route_number)
     if not normalized:
         return JsonResponse({"error": "Invalid route number."}, status=400)
 
-    route = BusRoute.objects.filter(route_number=normalized).prefetch_related("stops").first()
+    route = BusRoute.objects.filter(route_number__iexact=normalized).prefetch_related("stops").first()
     if route is None:
         return JsonResponse(
             {
@@ -40,7 +46,12 @@ def route_info(request: HttpRequest, route_number: str) -> JsonResponse:
                 "destination": "",
                 "is_active": True,
                 "exists": False,
+                "first_bus_time": None,
+                "last_bus_time": None,
+                "frequency_mins": None,
+                "avg_trip_duration_mins": None,
                 "stops": [],
+                "scheduled_estimate": None,
             }
         )
 
@@ -53,6 +64,16 @@ def route_info(request: HttpRequest, route_number: str) -> JsonResponse:
         }
         for stop in route.stops.all().order_by("sequence_order")
     ]
+
+    scheduled_estimate = compute_scheduled_estimate(
+        route_number=route.route_number,
+        stops=stops,
+        first_bus_time=route.first_bus_time,
+        last_bus_time=route.last_bus_time,
+        frequency_mins=route.frequency_mins,
+        avg_trip_duration_mins=route.avg_trip_duration_mins,
+    )
+
     return JsonResponse(
         {
             "route_number": route.route_number,
@@ -60,7 +81,12 @@ def route_info(request: HttpRequest, route_number: str) -> JsonResponse:
             "destination": route.destination,
             "is_active": route.is_active,
             "exists": True,
+            "first_bus_time": route.first_bus_time.strftime("%H:%M"),
+            "last_bus_time": route.last_bus_time.strftime("%H:%M"),
+            "frequency_mins": route.frequency_mins,
+            "avg_trip_duration_mins": route.avg_trip_duration_mins,
             "stops": stops,
+            "scheduled_estimate": scheduled_estimate,
         }
     )
 
@@ -72,7 +98,13 @@ def route_list(request: HttpRequest) -> JsonResponse:
     if query:
         qs = qs.filter(route_number__icontains=query)
     routes = list(
-        qs.order_by("route_number").values("route_number", "origin", "destination")[:25]
+        qs.order_by("route_number").values(
+            "route_number",
+            "origin",
+            "destination",
+            "frequency_mins",
+            "avg_trip_duration_mins",
+        )[:25]
     )
     return JsonResponse({"routes": routes})
 

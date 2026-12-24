@@ -5,8 +5,8 @@ services:
     plan: free
     region: singapore
     healthCheckPath: /health/
-    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --no-input && python manage.py migrate --no-input
-    startCommand: daphne -b 0.0.0.0 -p $PORT config.asgi:application
+    buildCommand: bash build.sh
+    startCommand: python manage.py migrate --no-input && python manage.py seed_routes && daphne -b 0.0.0.0 -p $PORT config.asgi:application
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.7

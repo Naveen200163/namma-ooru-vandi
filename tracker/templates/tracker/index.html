@@ -103,11 +103,11 @@
       background: rgba(30, 41, 59, 0.98) !important;
     }
 
-    /* Live bus marker pulse */
+    /* Bus marker styles: bright green LIVE GPS vs distinct amber SCHEDULED EST. */
     .bus-marker-wrapper {
       position: relative;
-      width: 48px;
-      height: 48px;
+      width: 50px;
+      height: 50px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -117,8 +117,13 @@
       position: absolute;
       inset: 4px;
       border-radius: 9999px;
-      background: rgba(16, 185, 129, 0.35);
-      animation: busPulse 2s ease-out infinite;
+      background: rgba(16, 185, 129, 0.4);
+      animation: busPulse 1.9s ease-out infinite;
+    }
+
+    .bus-pulse-ring.scheduled {
+      background: rgba(245, 158, 11, 0.34);
+      animation: busPulseSoft 2.8s ease-out infinite;
     }
 
     .bus-pulse-ring.offline {
@@ -129,10 +134,21 @@
     @keyframes busPulse {
       0% {
         transform: scale(0.75);
-        opacity: 0.9;
+        opacity: 0.92;
       }
       100% {
-        transform: scale(1.65);
+        transform: scale(1.7);
+        opacity: 0;
+      }
+    }
+
+    @keyframes busPulseSoft {
+      0% {
+        transform: scale(0.8);
+        opacity: 0.72;
+      }
+      100% {
+        transform: scale(1.5);
         opacity: 0;
       }
     }
@@ -147,8 +163,14 @@
       justify-content: center;
       background: #10b981;
       border: 3px solid #ecfdf5;
-      box-shadow: 0 0 20px rgba(16, 185, 129, 0.65), 0 4px 10px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 0 22px rgba(16, 185, 129, 0.75), 0 4px 10px rgba(0, 0, 0, 0.55);
       transition: background-color 250ms ease, border-color 250ms ease;
+    }
+
+    .bus-icon-rotator.scheduled {
+      background: #f59e0b;
+      border-color: #fef3c7;
+      box-shadow: 0 0 20px rgba(245, 158, 11, 0.65), 0 4px 10px rgba(0, 0, 0, 0.55);
     }
 
     .bus-icon-rotator.offline {
@@ -158,7 +180,7 @@
     }
 
     .stop-tooltip {
-      background: rgba(2, 6, 23, 0.9) !important;
+      background: rgba(2, 6, 23, 0.92) !important;
       color: #f8fafc !important;
       border: 1px solid rgba(148, 163, 184, 0.35) !important;
       border-radius: 8px !important;
@@ -172,6 +194,16 @@
       display: none !important;
     }
 
+    /* Hide scrollbar cleanly for horizontal route chips */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
     /* Safe-area spacing for iOS/Android gesture bars and notches */
     .safe-top {
       padding-top: max(0.5rem, env(safe-area-inset-top));
@@ -181,12 +213,12 @@
       padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
     }
 
-    /* Smooth bottom drawer transition */
-    .sheet-body {
+    /* Smooth bottom drawer and timeline transitions */
+    .sheet-body,
+    .timeline-body {
       transition: max-height 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
     }
 
-    /* Keep horizontal overflow strictly disabled */
     * {
       box-sizing: border-box;
     }
@@ -200,9 +232,9 @@
 
     <!-- Top Header Overlay -->
     <header class="relative z-20 safe-top px-3 pointer-events-none">
-      <div class="pointer-events-auto max-w-2xl mx-auto rounded-2xl bg-slate-950/90 backdrop-blur-md border border-slate-800/90 shadow-2xl px-3 py-2.5">
+      <div class="pointer-events-auto max-w-2xl mx-auto rounded-2xl bg-slate-950/92 backdrop-blur-md border border-slate-800/90 shadow-2xl px-3 py-2.5">
         <div class="flex items-center justify-between gap-2 min-w-0">
-          <!-- Brand + Active Route Badge -->
+          <!-- Brand + Active Route Badge + Mode Pill -->
           <div class="flex items-center gap-2 min-w-0">
             <img
               src="{% static 'icons/icon.svg' %}"
@@ -210,13 +242,17 @@
               class="w-9 h-9 rounded-xl shrink-0 border border-amber-500/30 bg-slate-900"
             />
             <div class="min-w-0">
-              <div class="flex items-center gap-1.5 min-w-0">
+              <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
                 <h1 class="text-sm sm:text-base font-bold tracking-tight text-slate-50 truncate">
                   Namma Ooru Vandi
                 </h1>
                 <span
                   id="activeRouteBadge"
                   class="hidden shrink-0 px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[11px] font-extrabold tracking-wide"
+                ></span>
+                <span
+                  id="trackingModeBadge"
+                  class="hidden shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-extrabold tracking-wider uppercase border"
                 ></span>
               </div>
               <div class="flex items-center gap-2 text-[11px] text-slate-400">
@@ -255,7 +291,7 @@
           </button>
         </div>
 
-        <!-- Inline Alert / Error Banner (no browser alert() popups) -->
+        <!-- Inline Error / Info Banner (zero browser alert() popups) -->
         <div
           id="inlineBanner"
           role="alert"
@@ -284,7 +320,7 @@
       </div>
     </header>
 
-    <!-- Spacer pushes bottom controls to the bottom while letting map drag freely -->
+    <!-- Spacer lets user drag the full map behind -->
     <div class="flex-1 pointer-events-none"></div>
 
     <!-- Floating Map Recenter Button -->
@@ -293,8 +329,8 @@
         id="recenterBtn"
         type="button"
         class="pointer-events-auto w-11 h-11 rounded-2xl bg-slate-900/92 hover:bg-slate-800 active:scale-95 border border-slate-700/80 shadow-xl flex items-center justify-center text-amber-400 transition"
-        title="Center map on live bus"
-        aria-label="Center map on live bus"
+        title="Center map on bus"
+        aria-label="Center map on bus"
       >
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
           <circle cx="12" cy="12" r="3" />
@@ -309,8 +345,8 @@
       aria-label="Bus tracking controls"
       class="relative z-20 w-full max-w-2xl mx-auto px-2 sm:px-3 safe-bottom"
     >
-      <div class="rounded-t-3xl sm:rounded-3xl bg-slate-950/94 backdrop-blur-lg border border-slate-800/95 shadow-[0_-12px_40px_rgba(0,0,0,0.65)] overflow-hidden">
-        <!-- Sheet Drag / Collapse Toggle -->
+      <div class="rounded-t-3xl sm:rounded-3xl bg-slate-950/95 backdrop-blur-lg border border-slate-800/95 shadow-[0_-12px_40px_rgba(0,0,0,0.65)] overflow-hidden">
+        <!-- Sheet Collapse Handle -->
         <button
           id="sheetToggleBtn"
           type="button"
@@ -322,6 +358,24 @@
         </button>
 
         <div class="px-3.5 pb-3.5 space-y-2.5">
+          <!-- Quick Route Suggestion Chips (one-thumb mobile tap) -->
+          <div
+            id="quickRouteChips"
+            class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+            role="group"
+            aria-label="Popular Chennai MTC routes"
+          >
+            {% for code in quick_routes %}
+              <button
+                type="button"
+                data-route-chip="{{ code }}"
+                class="route-chip shrink-0 px-3 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-700/90 text-slate-200 text-xs font-extrabold tracking-wide active:scale-95 transition"
+              >
+                {{ code }}
+              </button>
+            {% endfor %}
+          </div>
+
           <!-- Route Search Row + Track Button -->
           <form id="trackForm" class="flex items-stretch gap-2" autocomplete="off">
             <div class="relative flex-1 min-w-0">
@@ -336,14 +390,14 @@
                 autocapitalize="characters"
                 spellcheck="false"
                 placeholder="Route e.g. 70V, 21G, M70"
-                class="w-full h-12 px-3.5 rounded-2xl bg-slate-900 border border-slate-700 focus:border-amber-400 focus:ring-2 focus:ring-amber-400/25 outline-none text-slate-50 placeholder-slate-500 font-bold text-base uppercase tracking-wider transition"
+                class="w-full h-11 px-3.5 rounded-2xl bg-slate-900 border border-slate-700 focus:border-amber-400 focus:ring-2 focus:ring-amber-400/25 outline-none text-slate-50 placeholder-slate-500 font-bold text-base uppercase tracking-wider transition"
               />
               <datalist id="configuredRoutes"></datalist>
             </div>
             <button
               id="trackBtn"
               type="submit"
-              class="shrink-0 h-12 px-5 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-extrabold text-sm tracking-wide shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-1.5"
+              class="shrink-0 h-11 px-5 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-extrabold text-sm tracking-wide shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-1.5"
             >
               <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6">
                 <circle cx="11" cy="11" r="7" />
@@ -353,35 +407,34 @@
             </button>
           </form>
 
-          <!-- Collapsible Controls & Telemetry Strip -->
-          <div id="sheetBody" class="sheet-body space-y-2.5 max-h-[52dvh] opacity-100 overflow-y-auto overflow-x-hidden">
+          <!-- Collapsible Controls, Telemetry Strip & Stops Timeline -->
+          <div id="sheetBody" class="sheet-body space-y-2.5 max-h-[60dvh] opacity-100 overflow-y-auto overflow-x-hidden pr-0.5">
             <!-- Share Live GPS Toggle Button -->
             <button
               id="shareGpsBtn"
               type="button"
               aria-pressed="false"
-              class="w-full h-12 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-bold text-sm tracking-wide shadow-lg shadow-emerald-600/20 transition flex items-center justify-center gap-2 border border-emerald-400/30"
+              class="w-full h-11 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-bold text-sm tracking-wide shadow-lg shadow-emerald-600/20 transition flex items-center justify-center gap-2 border border-emerald-400/30"
             >
-              <svg id="shareGpsIcon" class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+              <svg id="shareGpsIcon" class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
                 <path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z" />
                 <circle cx="12" cy="10" r="2.5" />
               </svg>
               <span id="shareGpsLabel">Share Live GPS (I'm on this Bus)</span>
             </button>
 
-            <!-- Live Bus Status Sub-bar -->
+            <!-- Live / Scheduled Status Sub-bar -->
             <div class="flex items-center justify-between gap-2 px-1 text-[11px]">
-              <span id="busStatePill" class="inline-flex items-center gap-1.5 font-semibold text-slate-400">
-                <span id="busStateDot" class="w-2 h-2 rounded-full bg-slate-600"></span>
-                <span id="busStateLabel">Enter a route number to begin</span>
+              <span id="busStatePill" class="inline-flex items-center gap-1.5 font-semibold text-slate-400 min-w-0 truncate">
+                <span id="busStateDot" class="w-2 h-2 rounded-full bg-slate-600 shrink-0"></span>
+                <span id="busStateLabel" class="truncate">Tap a route chip or enter a number</span>
               </span>
-              <span id="lastUpdatedLabel" class="text-slate-400 font-medium tabular-nums">—</span>
+              <span id="lastUpdatedLabel" class="shrink-0 text-slate-400 font-medium tabular-nums">—</span>
             </div>
 
             <!-- Live Info Strip: Next Stop, Distance, ETA, Speed, GPS Accuracy -->
             <div class="rounded-2xl bg-slate-900/95 border border-slate-800 overflow-hidden">
-              <!-- Next Stop Highlight Row -->
-              <div class="px-3.5 py-2.5 border-b border-slate-800/90 flex items-center justify-between gap-2">
+              <div class="px-3.5 py-2 border-b border-slate-800/90 flex items-center justify-between gap-2">
                 <div class="min-w-0">
                   <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                     Next Stop
@@ -390,12 +443,11 @@
                     —
                   </div>
                 </div>
-                <div id="routeMetaText" class="text-[10px] font-medium text-slate-400 text-right truncate max-w-[44%]"></div>
+                <div id="routeMetaText" class="text-[10px] font-medium text-slate-400 text-right truncate max-w-[46%]"></div>
               </div>
 
-              <!-- 4-Column Telemetry Metrics -->
               <div class="grid grid-cols-4 divide-x divide-slate-800/90 text-center">
-                <div class="px-1.5 py-2.5">
+                <div class="px-1.5 py-2">
                   <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                     Distance
                   </div>
@@ -405,7 +457,7 @@
                   </div>
                 </div>
 
-                <div class="px-1.5 py-2.5">
+                <div class="px-1.5 py-2">
                   <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                     ETA
                   </div>
@@ -415,7 +467,7 @@
                   </div>
                 </div>
 
-                <div class="px-1.5 py-2.5">
+                <div class="px-1.5 py-2">
                   <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                     Speed
                   </div>
@@ -425,7 +477,7 @@
                   </div>
                 </div>
 
-                <div class="px-1.5 py-2.5">
+                <div class="px-1.5 py-2">
                   <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                     Accuracy
                   </div>
@@ -436,11 +488,49 @@
               </div>
             </div>
 
-            <!-- Wake Lock & Real GPS Notice -->
+            <!-- Expandable "Stops & Timeline" Drawer (Where is my Train style) -->
+            <div id="timelineCard" class="hidden rounded-2xl bg-slate-900/95 border border-slate-800 overflow-hidden">
+              <button
+                id="timelineToggleBtn"
+                type="button"
+                aria-expanded="false"
+                class="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-800/60 transition"
+              >
+                <div class="flex items-center gap-2 min-w-0">
+                  <svg class="w-4 h-4 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                    <circle cx="6" cy="5" r="2" />
+                    <circle cx="6" cy="12" r="2" />
+                    <circle cx="6" cy="19" r="2" />
+                    <path d="M6 7v3M6 14v3M11 5h9M11 12h9M11 19h9" />
+                  </svg>
+                  <span class="text-xs font-bold text-slate-100 truncate">
+                    Stops &amp; Timeline
+                  </span>
+                  <span id="timelineCountBadge" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300 tabular-nums"></span>
+                </div>
+                <svg
+                  id="timelineChevron"
+                  class="w-4 h-4 text-slate-400 transition-transform duration-200 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                >
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+
+              <div id="timelineBody" class="timeline-body max-h-0 opacity-0 overflow-hidden border-t border-slate-800/80">
+                <div id="timetableSummary" class="px-3.5 py-1.5 text-[10px] font-medium text-slate-400 bg-slate-950/50 border-b border-slate-800/60 flex items-center justify-between gap-2"></div>
+                <ol id="stopsTimelineList" class="max-h-48 overflow-y-auto px-3.5 py-2 space-y-0"></ol>
+              </div>
+            </div>
+
+            <!-- Wake Lock & Mode Footer -->
             <div class="flex items-center justify-between gap-2 px-1 text-[10px] text-slate-500">
               <span class="inline-flex items-center gap-1">
                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-500/80"></span>
-                Real device GPS only
+                Dual-mode: Live GPS + MTC Timetable
               </span>
               <span id="wakeLockStatus" class="text-slate-400 font-medium"></span>
             </div>
@@ -465,9 +555,10 @@
       // Constants & State
       // -------------------------------------------------------------------
       const CHENNAI_CENTER = [13.0827, 80.2707];
-      const INITIAL_ZOOM = 13;
+      const INITIAL_ZOOM = 12;
       const WS_RECONNECT_BASE_MS = 2000;
       const WS_RECONNECT_MAX_MS = 15000;
+      const SCHEDULE_REFRESH_MS = 30000;
       const MARKER_ANIM_DURATION_MS = 900;
       const GEO_OPTIONS = {
         enableHighAccuracy: true,
@@ -484,11 +575,18 @@
         wsReconnectDelay: WS_RECONNECT_BASE_MS,
         intentionalClose: false,
         keepAliveTimer: null,
+        scheduleRefreshTimer: null,
 
         isSharingGps: false,
         geoWatchId: null,
         wakeLockSentinel: null,
         localAccuracy: null,
+
+        // Mode: "idle" | "live" | "scheduled"
+        displayMode: "idle",
+        liveActive: false,
+        scheduledEstimate: null,
+        routeMeta: null,
 
         busMarker: null,
         accuracyCircle: null,
@@ -507,17 +605,19 @@
 
         deferredInstallPrompt: null,
         sheetExpanded: true,
+        timelineExpanded: false,
       };
 
       // -------------------------------------------------------------------
       // DOM References
       // -------------------------------------------------------------------
       const el = {
+        routeChips: document.querySelectorAll("[data-route-chip]"),
         routeInput: document.getElementById("routeInput"),
         configuredRoutes: document.getElementById("configuredRoutes"),
         trackForm: document.getElementById("trackForm"),
-        trackBtn: document.getElementById("trackBtn"),
         activeRouteBadge: document.getElementById("activeRouteBadge"),
+        trackingModeBadge: document.getElementById("trackingModeBadge"),
         wsStatusBadge: document.getElementById("wsStatusBadge"),
         wsStatusDot: document.getElementById("wsStatusDot"),
         wsStatusText: document.getElementById("wsStatusText"),
@@ -545,6 +645,14 @@
         metricSpeed: document.getElementById("metricSpeed"),
         metricAccuracy: document.getElementById("metricAccuracy"),
         wakeLockStatus: document.getElementById("wakeLockStatus"),
+
+        timelineCard: document.getElementById("timelineCard"),
+        timelineToggleBtn: document.getElementById("timelineToggleBtn"),
+        timelineChevron: document.getElementById("timelineChevron"),
+        timelineBody: document.getElementById("timelineBody"),
+        timelineCountBadge: document.getElementById("timelineCountBadge"),
+        timetableSummary: document.getElementById("timetableSummary"),
+        stopsTimelineList: document.getElementById("stopsTimelineList"),
       };
 
       // -------------------------------------------------------------------
@@ -589,7 +697,6 @@
 
       el.dismissBannerBtn.addEventListener("click", hideBanner);
 
-      // Check HTTPS requirement for mobile HTML5 Geolocation on startup
       function isSecureForGeolocation() {
         if (window.isSecureContext) {
           return true;
@@ -598,57 +705,59 @@
         return host === "localhost" || host === "127.0.0.1" || host === "::1";
       }
 
-      if (!isSecureForGeolocation()) {
-        showBanner(
-          "HTTPS is required for live mobile GPS sharing. Open this app over https:// or localhost.",
-          "warning"
-        );
-      }
-
       // -------------------------------------------------------------------
-      // UI Status Helpers
+      // UI Status & Mode Badge Helpers
       // -------------------------------------------------------------------
       function setWsStatus(status) {
         const config = {
-          live: {
-            text: "Live",
-            dot: "bg-emerald-400 animate-pulse",
-            label: "text-emerald-400",
-          },
-          reconnecting: {
-            text: "Reconnecting...",
-            dot: "bg-amber-400 animate-pulse",
-            label: "text-amber-400",
-          },
-          offline: {
-            text: "Offline",
-            dot: "bg-rose-500",
-            label: "text-rose-400",
-          },
-        }[status] || {
-          text: "Offline",
-          dot: "bg-slate-500",
-          label: "text-slate-400",
-        };
+          live: { text: "Live", dot: "bg-emerald-400 animate-pulse", label: "text-emerald-400" },
+          reconnecting: { text: "Reconnecting...", dot: "bg-amber-400 animate-pulse", label: "text-amber-400" },
+          offline: { text: "Offline", dot: "bg-rose-500", label: "text-rose-400" },
+        }[status] || { text: "Offline", dot: "bg-slate-500", label: "text-slate-400" };
 
         el.wsStatusText.textContent = config.text;
         el.wsStatusDot.className = `w-2 h-2 rounded-full ${config.dot}`;
         el.wsStatusBadge.className = `inline-flex items-center gap-1.5 font-semibold ${config.label}`;
       }
 
+      function setTrackingModeBadge(mode) {
+        state.displayMode = mode;
+        if (mode === "live") {
+          el.trackingModeBadge.textContent = "LIVE GPS";
+          el.trackingModeBadge.className =
+            "shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-extrabold tracking-wider uppercase border bg-emerald-500/20 border-emerald-400/60 text-emerald-300";
+        } else if (mode === "scheduled") {
+          el.trackingModeBadge.textContent = "SCHEDULED EST.";
+          el.trackingModeBadge.className =
+            "shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-extrabold tracking-wider uppercase border bg-amber-500/20 border-amber-400/60 text-amber-300";
+        } else {
+          el.trackingModeBadge.classList.add("hidden");
+        }
+      }
+
       function setBusState(status, labelText) {
         state.busStatus = status;
         const mapStyle = {
           live: { dot: "bg-emerald-400 animate-pulse", text: "text-emerald-300" },
+          scheduled: { dot: "bg-amber-400 animate-pulse", text: "text-amber-300" },
           offline: { dot: "bg-rose-500", text: "text-rose-300" },
           waiting: { dot: "bg-amber-400", text: "text-amber-300" },
         }[status] || { dot: "bg-slate-500", text: "text-slate-400" };
 
-        el.busStateDot.className = `w-2 h-2 rounded-full ${mapStyle.dot}`;
-        el.busStateLabel.className = `font-semibold ${mapStyle.text}`;
+        el.busStateDot.className = `w-2 h-2 rounded-full shrink-0 ${mapStyle.dot}`;
+        el.busStateLabel.className = `font-semibold truncate ${mapStyle.text}`;
         el.busStateLabel.textContent = labelText;
 
         updateMarkerVisualStatus(status);
+      }
+
+      function highlightActiveChip(routeNumber) {
+        el.routeChips.forEach((chip) => {
+          const isSelected = chip.getAttribute("data-route-chip") === routeNumber;
+          chip.className = isSelected
+            ? "route-chip shrink-0 px-3 py-1.5 rounded-full bg-amber-500 border border-amber-300 text-slate-950 text-xs font-extrabold tracking-wide shadow-md shadow-amber-500/25 active:scale-95 transition"
+            : "route-chip shrink-0 px-3 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-700/90 text-slate-200 text-xs font-extrabold tracking-wide active:scale-95 transition";
+        });
       }
 
       function normalizeRoute(raw) {
@@ -670,29 +779,32 @@
         return rem > 0 ? `Updated ${mins}m ${rem}s ago` : `Updated ${mins}m ago`;
       }
 
-      // Live ticking "Updated Xs ago" label
+      // Live ticking age label (and automatic 2-min fallback to scheduled estimate)
       setInterval(() => {
-        if (!state.lastPingEpochMs) {
-          el.lastUpdatedLabel.textContent = "—";
-          return;
-        }
+        if (!state.liveActive || !state.lastPingEpochMs) return;
         const ageSec = (Date.now() - state.lastPingEpochMs) / 1000;
         el.lastUpdatedLabel.textContent = formatAge(ageSec);
-        if (ageSec >= 120 && state.busStatus === "live") {
-          setBusState("offline", "Offline / Signal Lost");
+        if (ageSec >= 120) {
+          state.liveActive = false;
+          if (state.scheduledEstimate) {
+            applyScheduledEstimate(state.scheduledEstimate);
+          } else {
+            setBusState("offline", "Offline / Signal Lost");
+          }
         }
       }, 1000);
 
       // -------------------------------------------------------------------
-      // Bus Marker & Smooth Interpolation (No Teleporting Jumps)
+      // Bus Marker & Smooth Interpolation (LIVE green vs SCHEDULED amber)
       // -------------------------------------------------------------------
       function buildBusIconHtml(heading, status) {
         const deg = Number.isFinite(heading) ? heading : 0;
-        const offlineClass = status === "offline" ? " offline" : "";
+        const variant =
+          status === "scheduled" ? " scheduled" : status === "offline" ? " offline" : "";
         return `
           <div class="bus-marker-wrapper">
-            <div class="bus-pulse-ring${offlineClass}"></div>
-            <div class="bus-icon-rotator${offlineClass}" data-bus-rotator style="transform: rotate(${deg}deg);">
+            <div class="bus-pulse-ring${variant}"></div>
+            <div class="bus-icon-rotator${variant}" data-bus-rotator style="transform: rotate(${deg}deg);">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
                 <path d="M12 2L19 20L12 16L5 20L12 2Z" fill="#020617" stroke="#f8fafc" stroke-width="1.2" stroke-linejoin="round"/>
               </svg>
@@ -707,8 +819,14 @@
         if (!elRoot) return;
         const ring = elRoot.querySelector(".bus-pulse-ring");
         const rot = elRoot.querySelector("[data-bus-rotator]");
-        if (ring) ring.classList.toggle("offline", status === "offline");
-        if (rot) rot.classList.toggle("offline", status === "offline");
+        if (ring) {
+          ring.classList.toggle("scheduled", status === "scheduled");
+          ring.classList.toggle("offline", status === "offline");
+        }
+        if (rot) {
+          rot.classList.toggle("scheduled", status === "scheduled");
+          rot.classList.toggle("offline", status === "offline");
+        }
       }
 
       function shortestAngleDelta(fromDeg, toDeg) {
@@ -717,6 +835,9 @@
 
       function animateBusMarker(targetLat, targetLng, targetHeading, accuracyMeters, status) {
         const nextLatLng = [targetLat, targetLng];
+        const markerColor =
+          status === "scheduled" ? "#f59e0b" : status === "offline" ? "#f43f5e" : "#10b981";
+        const showCircle = status === "live" && Number.isFinite(accuracyMeters);
 
         if (!state.busMarker) {
           state.busLatLng = nextLatLng;
@@ -726,23 +847,25 @@
           const icon = L.divIcon({
             className: "nammavandi-bus-icon",
             html: buildBusIconHtml(state.busHeading, status),
-            iconSize: [48, 48],
-            iconAnchor: [24, 24],
+            iconSize: [50, 50],
+            iconAnchor: [25, 25],
           });
 
           state.busMarker = L.marker(nextLatLng, { icon, zIndexOffset: 1000 }).addTo(map);
-          state.accuracyCircle = L.circle(nextLatLng, {
-            radius: Math.max(8, accuracyMeters || 15),
-            color: status === "offline" ? "#f43f5e" : "#10b981",
-            fillColor: status === "offline" ? "#f43f5e" : "#10b981",
-            fillOpacity: 0.12,
-            weight: 1.5,
-            opacity: 0.5,
-          }).addTo(map);
+          if (showCircle) {
+            state.accuracyCircle = L.circle(nextLatLng, {
+              radius: Math.max(8, accuracyMeters),
+              color: markerColor,
+              fillColor: markerColor,
+              fillOpacity: 0.12,
+              weight: 1.5,
+              opacity: 0.5,
+            }).addTo(map);
+          }
 
-          if (!state.hasCenteredOnBus) {
+          if (!state.hasCenteredOnBus && !state.routePolyline) {
             state.hasCenteredOnBus = true;
-            map.flyTo(nextLatLng, Math.max(map.getZoom(), 15), { duration: 0.8 });
+            map.flyTo(nextLatLng, Math.max(map.getZoom(), 14), { duration: 0.7 });
           }
           return;
         }
@@ -762,11 +885,23 @@
 
         state.busTargetLatLng = nextLatLng;
 
-        // Update accuracy circle styling immediately
-        if (state.accuracyCircle) {
-          state.accuracyCircle.setRadius(Math.max(8, accuracyMeters || 15));
-          const circleColor = status === "offline" ? "#f43f5e" : "#10b981";
-          state.accuracyCircle.setStyle({ color: circleColor, fillColor: circleColor });
+        if (showCircle) {
+          if (!state.accuracyCircle) {
+            state.accuracyCircle = L.circle(nextLatLng, {
+              radius: Math.max(8, accuracyMeters),
+              color: markerColor,
+              fillColor: markerColor,
+              fillOpacity: 0.12,
+              weight: 1.5,
+              opacity: 0.5,
+            }).addTo(map);
+          } else {
+            state.accuracyCircle.setRadius(Math.max(8, accuracyMeters));
+            state.accuracyCircle.setStyle({ color: markerColor, fillColor: markerColor });
+          }
+        } else if (state.accuracyCircle) {
+          map.removeLayer(state.accuracyCircle);
+          state.accuracyCircle = null;
         }
 
         const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
@@ -822,7 +957,156 @@
       }
 
       // -------------------------------------------------------------------
-      // Route Metadata & Stop Overlays (from real DB records)
+      // Stops & Timeline Drawer Rendering (Where is my Train style)
+      // -------------------------------------------------------------------
+      function setTimelineExpanded(expanded) {
+        state.timelineExpanded = expanded;
+        el.timelineToggleBtn.setAttribute("aria-expanded", String(expanded));
+        if (expanded) {
+          el.timelineBody.style.maxHeight = "14rem";
+          el.timelineBody.style.opacity = "1";
+          el.timelineChevron.style.transform = "rotate(180deg)";
+        } else {
+          el.timelineBody.style.maxHeight = "0px";
+          el.timelineBody.style.opacity = "0";
+          el.timelineChevron.style.transform = "rotate(0deg)";
+        }
+      }
+
+      el.timelineToggleBtn.addEventListener("click", () => {
+        setTimelineExpanded(!state.timelineExpanded);
+      });
+
+      function renderStopsTimeline(timeline, mode, meta) {
+        if (!Array.isArray(timeline) || timeline.length === 0) {
+          el.timelineCard.classList.add("hidden");
+          el.stopsTimelineList.innerHTML = "";
+          return;
+        }
+
+        el.timelineCard.classList.remove("hidden");
+        el.timelineCountBadge.textContent = `${timeline.length} stops`;
+
+        if (meta && meta.first_bus_time && meta.last_bus_time) {
+          const left = `Every ${meta.frequency_mins || 15} min • ${meta.first_bus_time}–${meta.last_bus_time} IST`;
+          const right =
+            mode === "live"
+              ? "Live GPS ETA"
+              : state.scheduledEstimate && state.scheduledEstimate.current_ist_time
+                ? `Est. @ ${state.scheduledEstimate.current_ist_time}`
+                : "Timetable Est.";
+          el.timetableSummary.innerHTML = `<span>${left}</span><span class="font-bold ${
+            mode === "live" ? "text-emerald-400" : "text-amber-300"
+          }">${right}</span>`;
+        } else {
+          el.timetableSummary.textContent = "Tap any stop to focus map";
+        }
+
+        const accentLine = mode === "live" ? "bg-emerald-500/60" : "bg-amber-500/60";
+        const currentDot =
+          mode === "live"
+            ? "bg-emerald-400 ring-4 ring-emerald-400/25 border-emerald-100"
+            : "bg-amber-400 ring-4 ring-amber-400/25 border-amber-100";
+        const currentPill =
+          mode === "live"
+            ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/40"
+            : "bg-amber-500/20 text-amber-300 border-amber-400/40";
+
+        el.stopsTimelineList.innerHTML = "";
+        timeline.forEach((stop, idx) => {
+          const isLast = idx === timeline.length - 1;
+          const isPassed = stop.status === "passed";
+          const isCurrent = stop.status === "current";
+
+          const li = document.createElement("li");
+          li.className = "relative flex items-stretch gap-3 cursor-pointer hover:bg-slate-800/40 rounded-lg px-1.5 transition";
+          li.addEventListener("click", () => {
+            if (Number.isFinite(stop.latitude) && Number.isFinite(stop.longitude)) {
+              map.flyTo([stop.latitude, stop.longitude], Math.max(map.getZoom(), 15), { duration: 0.6 });
+            }
+          });
+
+          const rail = document.createElement("div");
+          rail.className = "relative w-5 flex flex-col items-center shrink-0";
+          const topSeg = document.createElement("div");
+          topSeg.className = `w-0.5 flex-1 ${idx === 0 ? "bg-transparent" : isPassed || isCurrent ? accentLine : "bg-slate-700"}`;
+          const dot = document.createElement("div");
+          dot.className = isCurrent
+            ? `w-3 h-3 rounded-full border-2 shrink-0 ${currentDot}`
+            : isPassed
+              ? `w-2.5 h-2.5 rounded-full shrink-0 ${mode === "live" ? "bg-emerald-500/70" : "bg-amber-500/70"}`
+              : "w-2.5 h-2.5 rounded-full bg-slate-700 border border-slate-500 shrink-0";
+          const botSeg = document.createElement("div");
+          botSeg.className = `w-0.5 flex-1 ${isLast ? "bg-transparent" : isPassed ? accentLine : "bg-slate-700"}`;
+          rail.append(topSeg, dot, botSeg);
+
+          const body = document.createElement("div");
+          body.className = "flex-1 min-w-0 py-1.5 flex items-center justify-between gap-2 border-b border-slate-800/40";
+          if (isLast) body.classList.remove("border-b", "border-slate-800/40");
+
+          const nameCol = document.createElement("div");
+          nameCol.className = "min-w-0";
+          const nameRow = document.createElement("div");
+          nameRow.className = "flex items-center gap-1.5 min-w-0";
+          const nameSpan = document.createElement("span");
+          nameSpan.className = isCurrent
+            ? "text-xs font-extrabold text-slate-50 truncate"
+            : isPassed
+              ? "text-xs font-medium text-slate-500 truncate"
+              : "text-xs font-semibold text-slate-200 truncate";
+          nameSpan.textContent = stop.name;
+          nameRow.appendChild(nameSpan);
+
+          if (isCurrent) {
+            const tag = document.createElement("span");
+            tag.className = `shrink-0 text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded border ${currentPill}`;
+            tag.textContent = mode === "live" ? "Next" : "Est. Next";
+            nameRow.appendChild(tag);
+          }
+          nameCol.appendChild(nameRow);
+
+          const rightCol = document.createElement("div");
+          rightCol.className = "shrink-0 text-right tabular-nums";
+          if (isPassed) {
+            const passedSpan = document.createElement("span");
+            passedSpan.className = "text-[10px] font-semibold text-slate-500";
+            passedSpan.textContent = stop.scheduled_time ? `Passed ${stop.scheduled_time}` : "Passed";
+            rightCol.appendChild(passedSpan);
+          } else {
+            const etaText =
+              stop.eta_minutes !== null && stop.eta_minutes !== undefined
+                ? `${Number(stop.eta_minutes).toFixed(0)} min`
+                : stop.scheduled_time || "—";
+            const distText =
+              stop.distance_km !== null && stop.distance_km !== undefined
+                ? `${Number(stop.distance_km).toFixed(1)} km`
+                : "";
+            const etaSpan = document.createElement("div");
+            etaSpan.className = isCurrent
+              ? `text-[11px] font-extrabold ${mode === "live" ? "text-emerald-400" : "text-amber-300"}`
+              : "text-[11px] font-bold text-slate-300";
+            etaSpan.textContent = etaText;
+            rightCol.appendChild(etaSpan);
+
+            if (distText || stop.scheduled_time) {
+              const subSpan = document.createElement("div");
+              subSpan.className = "text-[10px] text-slate-500";
+              subSpan.textContent =
+                stop.scheduled_time && mode === "scheduled"
+                  ? `${distText} • ${stop.scheduled_time}`
+                  : distText;
+              rightCol.appendChild(subSpan);
+            }
+          }
+
+          body.append(nameCol, rightCol);
+          li.append(rail, body);
+          el.stopsTimelineList.appendChild(li);
+        });
+      }
+
+      // -------------------------------------------------------------------
+      // Route Metadata, Polyline & Scheduled Fallback (/api/route/<route>/)
       // -------------------------------------------------------------------
       async function loadConfiguredRouteList() {
         try {
@@ -839,80 +1123,138 @@
             el.configuredRoutes.appendChild(opt);
           });
         } catch {
-          // Offline or unreachable; user can still type any route number
+          // Offline or unreachable
         }
       }
 
-      async function loadRouteMetadata(routeNumber) {
+      function drawRouteStopsAndPolyline(stops, fitMap = true) {
         state.stopsLayer.clearLayers();
         state.stopMarkersBySeq.clear();
-        state.configuredStops = [];
         state.routePolyline = null;
-        el.routeMetaText.textContent = "";
 
+        if (!Array.isArray(stops) || stops.length === 0) {
+          return;
+        }
+
+        const latlngs = stops.map((s) => [s.latitude, s.longitude]);
+        state.routePolyline = L.polyline(latlngs, {
+          color: "#f59e0b",
+          weight: 4,
+          opacity: 0.78,
+          dashArray: "8 6",
+        }).addTo(state.stopsLayer);
+
+        stops.forEach((stop) => {
+          const marker = L.circleMarker([stop.latitude, stop.longitude], {
+            radius: 5.5,
+            color: "#fbbf24",
+            fillColor: "#0f172a",
+            fillOpacity: 1,
+            weight: 2,
+          })
+            .bindTooltip(`${stop.sequence_order}. ${stop.name}`, {
+              className: "stop-tooltip",
+              direction: "top",
+              offset: [0, -6],
+            })
+            .addTo(state.stopsLayer);
+
+          state.stopMarkersBySeq.set(stop.sequence_order, marker);
+        });
+
+        if (fitMap && state.routePolyline) {
+          map.fitBounds(state.routePolyline.getBounds(), {
+            padding: [56, 56],
+            maxZoom: 13,
+          });
+        }
+      }
+
+      function highlightNextStopMarker(nextSeq, mode = "live") {
+        const activeColor = mode === "live" ? "#10b981" : "#f59e0b";
+        const activeRing = mode === "live" ? "#6ee7b7" : "#fde68a";
+        state.stopMarkersBySeq.forEach((marker, seq) => {
+          const isNext = nextSeq !== null && nextSeq !== undefined && seq === nextSeq;
+          marker.setStyle({
+            radius: isNext ? 8.5 : 5.5,
+            color: isNext ? activeRing : "#fbbf24",
+            fillColor: isNext ? activeColor : "#0f172a",
+            weight: isNext ? 3 : 2,
+          });
+        });
+      }
+
+      function applyScheduledEstimate(est) {
+        if (!est || state.liveActive) return;
+        state.scheduledEstimate = est;
+        setTrackingModeBadge("scheduled");
+        setBusState("scheduled", est.status_label || "Timetable estimate");
+        el.lastUpdatedLabel.textContent = est.current_ist_time || "IST";
+
+        el.metricNextStop.textContent = est.next_stop_name || "—";
+        el.metricDistance.textContent =
+          est.distance_km !== null && est.distance_km !== undefined
+            ? Number(est.distance_km).toFixed(2)
+            : "—";
+        el.metricEta.textContent =
+          est.eta_minutes !== null && est.eta_minutes !== undefined
+            ? Number(est.eta_minutes).toFixed(1)
+            : "—";
+        el.metricSpeed.textContent =
+          est.estimated_speed_kmph !== null && est.estimated_speed_kmph !== undefined
+            ? Number(est.estimated_speed_kmph).toFixed(1)
+            : "—";
+        el.metricAccuracy.textContent = "Sched.";
+
+        highlightNextStopMarker(est.next_stop_sequence ?? null, "scheduled");
+        renderStopsTimeline(est.stop_timeline || [], "scheduled", state.routeMeta);
+
+        if (Number.isFinite(est.latitude) && Number.isFinite(est.longitude)) {
+          animateBusMarker(est.latitude, est.longitude, est.heading, null, "scheduled");
+        }
+      }
+
+      async function loadRouteMetadata(routeNumber, fitMap = true) {
         try {
-          const res = await fetch(`/api/routes/${encodeURIComponent(routeNumber)}/`);
+          const res = await fetch(`/api/route/${encodeURIComponent(routeNumber)}/`);
           if (!res.ok) return;
           const data = await res.json();
+          if (state.activeRoute !== routeNumber) return;
 
-          if (data.origin && data.destination) {
-            el.routeMetaText.textContent = `${data.origin} → ${data.destination}`;
-          } else if (data.exists && (data.stops || []).length === 0) {
-            el.routeMetaText.textContent = "No stops configured";
-          }
-
+          state.routeMeta = data;
           const stops = data.stops || [];
           state.configuredStops = stops;
 
-          if (stops.length > 0) {
-            const latlngs = stops.map((s) => [s.latitude, s.longitude]);
-            state.routePolyline = L.polyline(latlngs, {
-              color: "#f59e0b",
-              weight: 3.5,
-              opacity: 0.72,
-              dashArray: "7 6",
-            }).addTo(state.stopsLayer);
+          if (data.origin && data.destination) {
+            el.routeMetaText.textContent = `${data.origin} → ${data.destination}`;
+          } else if (data.exists && stops.length === 0) {
+            el.routeMetaText.textContent = "No stops configured";
+          } else if (!data.exists) {
+            el.routeMetaText.textContent = "Custom route";
+          }
 
-            stops.forEach((stop) => {
-              const marker = L.circleMarker([stop.latitude, stop.longitude], {
-                radius: 5.5,
-                color: "#fbbf24",
-                fillColor: "#0f172a",
-                fillOpacity: 1,
-                weight: 2,
-              })
-                .bindTooltip(`${stop.sequence_order}. ${stop.name}`, {
-                  className: "stop-tooltip",
-                  direction: "top",
-                  offset: [0, -6],
-                })
-                .addTo(state.stopsLayer);
+          drawRouteStopsAndPolyline(stops, fitMap);
 
-              state.stopMarkersBySeq.set(stop.sequence_order, marker);
-            });
-
-            if (!state.hasCenteredOnBus) {
-              map.fitBounds(state.routePolyline.getBounds(), {
-                padding: [64, 64],
-                maxZoom: 14,
-              });
-            }
+          if (data.scheduled_estimate && !state.liveActive) {
+            applyScheduledEstimate(data.scheduled_estimate);
+          } else if (!data.scheduled_estimate && !state.liveActive) {
+            el.timelineCard.classList.add("hidden");
+            setBusState("waiting", `Waiting for live GPS on ${routeNumber}`);
           }
         } catch {
           // Non-fatal metadata fetch failure
         }
       }
 
-      function highlightNextStopMarker(nextSeq) {
-        state.stopMarkersBySeq.forEach((marker, seq) => {
-          const isNext = nextSeq !== null && nextSeq !== undefined && seq === nextSeq;
-          marker.setStyle({
-            radius: isNext ? 8.5 : 5.5,
-            color: isNext ? "#34d399" : "#fbbf24",
-            fillColor: isNext ? "#10b981" : "#0f172a",
-            weight: isNext ? 3 : 2,
-          });
-        });
+      function startScheduleRefreshTimer(routeNumber) {
+        if (state.scheduleRefreshTimer) {
+          clearInterval(state.scheduleRefreshTimer);
+        }
+        state.scheduleRefreshTimer = setInterval(() => {
+          if (state.activeRoute === routeNumber && !state.liveActive) {
+            loadRouteMetadata(routeNumber, false);
+          }
+        }, SCHEDULE_REFRESH_MS);
       }
 
       // -------------------------------------------------------------------
@@ -987,9 +1329,7 @@
           if (state.ws !== socket) return;
           state.wsReconnectDelay = WS_RECONNECT_BASE_MS;
           setWsStatus("live");
-          hideBannerIfConnectionWarning();
 
-          // Send lightweight keepalive every 25s
           state.keepAliveTimer = setInterval(() => {
             if (socket.readyState === WebSocket.OPEN) {
               socket.send(JSON.stringify({ type: "ping" }));
@@ -1024,18 +1364,6 @@
             setWsStatus("offline");
           }
         });
-
-        socket.addEventListener("error", () => {
-          if (state.ws !== socket) return;
-          // Close handler will trigger exponential backoff reconnect
-        });
-      }
-
-      function hideBannerIfConnectionWarning() {
-        const text = el.bannerMessage.textContent || "";
-        if (text.includes("Reconnecting") || text.includes("WebSocket")) {
-          hideBanner();
-        }
       }
 
       function applyTelemetryUpdate(payload) {
@@ -1045,18 +1373,31 @@
         el.broadcasterCount.textContent = String(count);
 
         const status = payload.status || "waiting";
-        const label = payload.status_label || "Waiting for GPS";
-        setBusState(status, label);
 
-        if (payload.next_stop_name) {
-          el.metricNextStop.textContent = payload.next_stop_name;
-        } else if (state.configuredStops.length === 0) {
-          el.metricNextStop.textContent = "No stops set";
-        } else {
-          el.metricNextStop.textContent = "—";
+        // No active live GPS: seamlessly stay in SCHEDULED EST. fallback mode!
+        if (status !== "live") {
+          state.liveActive = false;
+          if (state.scheduledEstimate) {
+            applyScheduledEstimate(state.scheduledEstimate);
+          } else {
+            setTrackingModeBadge("idle");
+            setBusState(status, payload.status_label || "Waiting for live GPS");
+            el.lastUpdatedLabel.textContent =
+              payload.last_updated_seconds_ago !== null &&
+              payload.last_updated_seconds_ago !== undefined
+                ? formatAge(payload.last_updated_seconds_ago)
+                : "No live GPS yet";
+          }
+          return;
         }
 
-        highlightNextStopMarker(payload.next_stop_sequence ?? null);
+        // LIVE GPS is active!
+        state.liveActive = true;
+        setTrackingModeBadge("live");
+        setBusState("live", payload.status_label || "Live");
+
+        el.metricNextStop.textContent = payload.next_stop_name || (state.configuredStops.length === 0 ? "No stops set" : "—");
+        highlightNextStopMarker(payload.next_stop_sequence ?? null, "live");
 
         el.metricDistance.textContent =
           payload.distance_km !== null && payload.distance_km !== undefined
@@ -1084,39 +1425,30 @@
 
         if (payload.last_ping_iso) {
           state.lastPingEpochMs = Date.parse(payload.last_ping_iso);
-        } else if (
-          payload.last_updated_seconds_ago !== null &&
-          payload.last_updated_seconds_ago !== undefined
-        ) {
+        } else if (payload.last_updated_seconds_ago !== null && payload.last_updated_seconds_ago !== undefined) {
           state.lastPingEpochMs = Date.now() - payload.last_updated_seconds_ago * 1000;
-        } else {
-          state.lastPingEpochMs = null;
+        }
+        el.lastUpdatedLabel.textContent = state.lastPingEpochMs
+          ? formatAge((Date.now() - state.lastPingEpochMs) / 1000)
+          : "Just now";
+
+        if (Array.isArray(payload.stop_timeline) && payload.stop_timeline.length > 0) {
+          renderStopsTimeline(payload.stop_timeline, "live", state.routeMeta);
         }
 
-        if (state.lastPingEpochMs) {
-          el.lastUpdatedLabel.textContent = formatAge(
-            (Date.now() - state.lastPingEpochMs) / 1000
-          );
-        } else {
-          el.lastUpdatedLabel.textContent = "No pings yet";
-        }
-
-        if (
-          Number.isFinite(payload.latitude) &&
-          Number.isFinite(payload.longitude)
-        ) {
+        if (Number.isFinite(payload.latitude) && Number.isFinite(payload.longitude)) {
           animateBusMarker(
             payload.latitude,
             payload.longitude,
             payload.heading,
             payload.accuracy_meters,
-            status
+            "live"
           );
         }
       }
 
       // -------------------------------------------------------------------
-      // Route Selection Handler
+      // Route Selection & Quick Chips
       // -------------------------------------------------------------------
       function resetMetricsDisplay() {
         el.metricNextStop.textContent = "—";
@@ -1126,7 +1458,11 @@
         el.metricAccuracy.textContent = "—";
         el.broadcasterCount.textContent = "0";
         el.lastUpdatedLabel.textContent = "—";
+        el.routeMetaText.textContent = "";
         state.lastPingEpochMs = null;
+        state.liveActive = false;
+        state.scheduledEstimate = null;
+        state.routeMeta = null;
       }
 
       function startTrackingRoute(rawRoute) {
@@ -1145,19 +1481,28 @@
         state.activeRoute = normalized;
         el.activeRouteBadge.textContent = normalized;
         el.activeRouteBadge.classList.remove("hidden");
+        highlightActiveChip(normalized);
 
-        // Update shareable URL query parameter cleanly without reload
         const url = new URL(window.location.href);
         url.searchParams.set("route", normalized);
         window.history.replaceState({}, "", url.toString());
 
         clearBusMarker();
         resetMetricsDisplay();
-        setBusState("waiting", `Connecting to ${normalized}...`);
-        loadRouteMetadata(normalized);
+        setTrackingModeBadge("idle");
+        setBusState("waiting", `Loading ${normalized} route & timetable...`);
+        loadRouteMetadata(normalized, true);
+        startScheduleRefreshTimer(normalized);
         connectWebSocket(normalized, false);
         return true;
       }
+
+      el.routeChips.forEach((chip) => {
+        chip.addEventListener("click", () => {
+          const code = chip.getAttribute("data-route-chip");
+          startTrackingRoute(code);
+        });
+      });
 
       el.routeInput.addEventListener("input", (event) => {
         const pos = event.target.selectionStart;
@@ -1180,7 +1525,7 @@
       });
 
       // -------------------------------------------------------------------
-      // Screen Wake Lock API (keeps phone screen active while sharing GPS)
+      // Screen Wake Lock API (keeps screen active while sharing GPS)
       // -------------------------------------------------------------------
       async function acquireWakeLock() {
         if (!("wakeLock" in navigator) || !navigator.wakeLock?.request) {
@@ -1213,17 +1558,17 @@
       }
 
       // -------------------------------------------------------------------
-      // Live HTML5 Geolocation GPS Sharing (NO fake/demo data)
+      // Live HTML5 Geolocation GPS Sharing (Real Device GPS Only)
       // -------------------------------------------------------------------
       function updateShareButtonUI(active) {
         el.shareGpsBtn.setAttribute("aria-pressed", String(active));
         if (active) {
           el.shareGpsBtn.className =
-            "w-full h-12 px-4 rounded-2xl bg-rose-600 hover:bg-rose-500 active:scale-[0.99] text-white font-bold text-sm tracking-wide shadow-lg shadow-rose-600/25 transition flex items-center justify-center gap-2 border border-rose-400/40";
+            "w-full h-11 px-4 rounded-2xl bg-rose-600 hover:bg-rose-500 active:scale-[0.99] text-white font-bold text-sm tracking-wide shadow-lg shadow-rose-600/25 transition flex items-center justify-center gap-2 border border-rose-400/40";
           el.shareGpsLabel.textContent = "Stop Sharing Live GPS";
         } else {
           el.shareGpsBtn.className =
-            "w-full h-12 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-bold text-sm tracking-wide shadow-lg shadow-emerald-600/20 transition flex items-center justify-center gap-2 border border-emerald-400/30";
+            "w-full h-11 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-bold text-sm tracking-wide shadow-lg shadow-emerald-600/20 transition flex items-center justify-center gap-2 border border-emerald-400/30";
           el.shareGpsLabel.textContent = "Share Live GPS (I'm on this Bus)";
         }
       }
@@ -1233,11 +1578,12 @@
         const coords = position.coords;
         const accuracy = coords.accuracy;
         state.localAccuracy = accuracy;
-        el.metricAccuracy.textContent = Number.isFinite(accuracy)
-          ? `±${Math.round(accuracy)}m`
-          : "—";
+        if (state.liveActive) {
+          el.metricAccuracy.textContent = Number.isFinite(accuracy)
+            ? `±${Math.round(accuracy)}m`
+            : "—";
+        }
 
-        // Client-side weak satellite signal feedback (server also validates strictly)
         if (!Number.isFinite(accuracy) || accuracy > MAX_ACCURACY_METERS) {
           showBanner(
             `Weak GPS signal (±${Math.round(accuracy || 0)}m). Move near a bus window for better satellite accuracy.`,
@@ -1246,7 +1592,6 @@
           return;
         }
 
-        // Convert m/s reported by Geolocation API to km/h
         let speedKmph = null;
         if (coords.speed !== null && coords.speed !== undefined && Number.isFinite(coords.speed)) {
           speedKmph = Math.max(0, coords.speed * 3.6);
@@ -1380,7 +1725,7 @@
         state.sheetExpanded = !state.sheetExpanded;
         el.sheetToggleBtn.setAttribute("aria-expanded", String(state.sheetExpanded));
         if (state.sheetExpanded) {
-          el.sheetBody.style.maxHeight = "52dvh";
+          el.sheetBody.style.maxHeight = "60dvh";
           el.sheetBody.style.opacity = "1";
         } else {
           el.sheetBody.style.maxHeight = "0px";
@@ -1390,21 +1735,24 @@
 
       el.recenterBtn.addEventListener("click", () => {
         if (state.busTargetLatLng) {
-          map.flyTo(state.busTargetLatLng, Math.max(map.getZoom(), 15), { duration: 0.7 });
+          map.flyTo(state.busTargetLatLng, Math.max(map.getZoom(), 14), { duration: 0.7 });
         } else if (state.routePolyline) {
-          map.fitBounds(state.routePolyline.getBounds(), { padding: [64, 64], maxZoom: 14 });
+          map.fitBounds(state.routePolyline.getBounds(), { padding: [56, 56], maxZoom: 13 });
         } else {
           map.flyTo(CHENNAI_CENTER, INITIAL_ZOOM, { duration: 0.7 });
         }
       });
 
       // -------------------------------------------------------------------
-      // Mobile Network Resilience (visibilitychange / online / beforeunload)
+      // Mobile Network Resilience
       // -------------------------------------------------------------------
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") {
           if (state.isSharingGps && !state.wakeLockSentinel) {
             acquireWakeLock();
+          }
+          if (state.activeRoute && !state.liveActive) {
+            loadRouteMetadata(state.activeRoute, false);
           }
           if (
             state.activeRoute &&
@@ -1422,6 +1770,7 @@
         if (state.activeRoute) {
           state.wsReconnectDelay = WS_RECONNECT_BASE_MS;
           connectWebSocket(state.activeRoute, true);
+          if (!state.liveActive) loadRouteMetadata(state.activeRoute, false);
         }
       });
 
@@ -1431,9 +1780,8 @@
       });
 
       window.addEventListener("beforeunload", () => {
-        if (state.isSharingGps) {
-          stopSharingGps();
-        }
+        if (state.scheduleRefreshTimer) clearInterval(state.scheduleRefreshTimer);
+        if (state.isSharingGps) stopSharingGps();
         disconnectWebSocket();
       });
 
@@ -1473,6 +1821,13 @@
       // -------------------------------------------------------------------
       // Initial Boot
       // -------------------------------------------------------------------
+      if (!isSecureForGeolocation()) {
+        showBanner(
+          "HTTPS is required for live mobile GPS sharing. Scheduled MTC timetable mode still works over HTTP.",
+          "warning"
+        );
+      }
+
       loadConfiguredRouteList();
 
       const initialRouteParam = new URLSearchParams(window.location.search).get("route");

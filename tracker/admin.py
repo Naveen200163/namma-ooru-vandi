@@ -14,7 +14,18 @@ class BusStopInline(admin.TabularInline):
 
 @admin.register(BusRoute)
 class BusRouteAdmin(admin.ModelAdmin):
-    list_display = ("route_number", "origin", "destination", "is_active", "stop_count", "updated_at")
+    list_display = (
+        "route_number",
+        "origin",
+        "destination",
+        "first_bus_time",
+        "last_bus_time",
+        "frequency_mins",
+        "avg_trip_duration_mins",
+        "is_active",
+        "stop_count",
+        "updated_at",
+    )
     list_filter = ("is_active",)
     search_fields = ("route_number", "origin", "destination")
     inlines = [BusStopInline]

@@ -36,12 +36,15 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 2. Run database migrations
+### 2. Run database migrations & seed Chennai MTC routes
 
 ```bash
 python manage.py makemigrations
 python manage.py migrate
+python manage.py seed_routes
 ```
+
+`seed_routes` idempotently pre-loads real Chennai MTC routes with ordered stops and timetable intervals (`70V`, `21G`, `M70`, `27B`, `18A`, `570`). When no passenger is sharing live GPS, the app automatically switches to **`SCHEDULED EST.`** mode using the current IST (`Asia/Kolkata`) time, showing the route polyline, stop markers, amber estimated bus marker, and expandable **Stops & Timeline** drawer. When a rider shares live GPS, the UI switches seamlessly to the green **`LIVE GPS`** marker.
 
 ### 3. (Optional) Create an admin user to configure bus routes & stops
 

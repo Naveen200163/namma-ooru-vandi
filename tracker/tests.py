@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import math
 import time
-from datetime import timedelta
+from datetime import datetime, time as dt_time, timedelta
+from io import StringIO
 from unittest.mock import patch
 
 from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
+from django.core.management import call_command
 from django.test import Client, TestCase, TransactionTestCase
 from django.utils import timezone
 
@@ -16,9 +18,11 @@ from tracker.consumers import ROUTE_REGISTRY
 from tracker.models import BusRoute, BusStop, LiveBusPing
 from tracker.routing import websocket_urlpatterns
 from tracker.utils import (
+    IST,
     MIN_FALLBACK_SPEED_KMPH,
     OFFLINE_TIMEOUT_SECONDS,
     calculate_eta_minutes,
+    compute_scheduled_estimate,
     find_next_stop,
     haversine_km,
     normalize_route_number,
@@ -151,6 +155,111 @@ class HttpAndPwaEndpointTests(TestCase):
         data = info.json()
         self.assertTrue(data["exists"])
         self.assertEqual(len(data["stops"]), 2)
+
+        # New case-insensitive /api/route/<route_number>/ endpoint with scheduled estimate
+        detail = self.client.get("/api/route/70v/")
+        self.assertEqual(detail.status_code, 200)
+        detail_data = detail.json()
+        self.assertTrue(detail_data["exists"])
+        self.assertEqual(detail_data["route_number"], "70V")
+        self.assertIsNotNone(detail_data["scheduled_estimate"])
+        self.assertEqual(detail_data["scheduled_estimate"]["badge_label"], "SCHEDULED EST.")
+        self.assertEqual(len(detail_data["scheduled_estimate"]["stop_timeline"]), 2)
+
+    def test_index_has_chips_timeline_and_dual_mode_badges(self):
+        html = self.client.get("/").content.decode("utf-8")
+        for code in ("70V", "21G", "M70", "27B", "570"):
+            self.assertIn(f'data-route-chip="{code}"', html)
+        self.assertIn("Stops &amp; Timeline", html)
+        self.assertIn("LIVE GPS", html)
+        self.assertIn("SCHEDULED EST.", html)
+        self.assertIn("/api/route/", html)
+
+
+class SeedAndTimetableTests(TestCase):
+    def test_seed_routes_is_idempotent_and_loads_all_mtc_routes(self):
+        out1 = StringIO()
+        call_command("seed_routes", stdout=out1)
+        expected_codes = {"70V", "21G", "M70", "27B", "18A", "570"}
+        self.assertTrue(
+            expected_codes.issubset(set(BusRoute.objects.values_list("route_number", flat=True)))
+        )
+        first_stop_total = BusStop.objects.count()
+        self.assertGreaterEqual(first_stop_total, 60)
+
+        # Running a second time must not duplicate routes or stops
+        out2 = StringIO()
+        call_command("seed_routes", stdout=out2)
+        self.assertEqual(BusRoute.objects.count(), 6)
+        self.assertEqual(BusStop.objects.count(), first_stop_total)
+
+        # Verify /api/route/ case-insensitive lookup on seeded route
+        resp = self.client.get("/api/route/m70/")
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertEqual(payload["route_number"], "M70")
+        self.assertEqual(payload["origin"], "CMBT")
+        self.assertEqual(payload["destination"], "Thiruvanmiyur")
+        self.assertGreaterEqual(len(payload["stops"]), 10)
+        self.assertEqual(payload["scheduled_estimate"]["mode"], "scheduled")
+
+    def test_scheduled_estimate_in_service_and_off_hours(self):
+        stops = [
+            {"name": "CMBT", "latitude": 13.0694, "longitude": 80.2059, "sequence_order": 1},
+            {"name": "Guindy", "latitude": 13.0067, "longitude": 80.2206, "sequence_order": 2},
+            {"name": "Tambaram", "latitude": 12.9255, "longitude": 80.1180, "sequence_order": 3},
+        ]
+
+        # Mid-day active service (10:30 IST with 15 min frequency & 60 min duration)
+        midday_ist = datetime(2026, 12, 25, 10, 30, tzinfo=IST)
+        est = compute_scheduled_estimate(
+            "70V",
+            stops,
+            first_bus_time=dt_time(5, 0),
+            last_bus_time=dt_time(22, 30),
+            frequency_mins=15,
+            avg_trip_duration_mins=60,
+            now_ist=midday_ist,
+        )
+        self.assertIsNotNone(est)
+        self.assertTrue(est["in_service"])
+        self.assertEqual(est["badge_label"], "SCHEDULED EST.")
+        self.assertEqual(est["last_departure_time"], "10:30")
+        self.assertEqual(est["next_departure_time"], "10:45")
+        self.assertEqual(est["next_stop_name"], "Guindy")
+        self.assertEqual(len(est["stop_timeline"]), 3)
+
+        # Mid-trip active service (10:38 IST -> 8 min elapsed since 10:30 departure)
+        midtrip_ist = datetime(2026, 12, 25, 10, 38, tzinfo=IST)
+        mid_est = compute_scheduled_estimate(
+            "70V",
+            stops,
+            first_bus_time=dt_time(5, 0),
+            last_bus_time=dt_time(22, 30),
+            frequency_mins=15,
+            avg_trip_duration_mins=60,
+            now_ist=midtrip_ist,
+        )
+        self.assertTrue(mid_est["in_service"])
+        self.assertGreater(mid_est["progress_percent"], 10.0)
+        self.assertLess(mid_est["latitude"], 13.0694)
+        self.assertGreater(mid_est["latitude"], 12.9255)
+
+        # Late night off-hours (02:00 IST)
+        night_ist = datetime(2026, 12, 25, 2, 0, tzinfo=IST)
+        off_est = compute_scheduled_estimate(
+            "70V",
+            stops,
+            first_bus_time=dt_time(5, 0),
+            last_bus_time=dt_time(22, 30),
+            frequency_mins=15,
+            avg_trip_duration_mins=60,
+            now_ist=night_ist,
+        )
+        self.assertFalse(off_est["in_service"])
+        self.assertEqual(off_est["next_departure_time"], "05:00")
+        self.assertEqual(off_est["current_stop_name"], "CMBT")
+        self.assertAlmostEqual(off_est["latitude"], 13.0694, places=4)
 
 
 class BusTrackingConsumerTests(TransactionTestCase):

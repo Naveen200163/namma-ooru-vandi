@@ -1,5 +1,7 @@
 """Database models for real-time crowdsourced public bus tracking."""
 
+from datetime import time as dt_time
+
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
@@ -16,6 +18,24 @@ class BusRoute(models.Model):
     )
     origin = models.CharField(max_length=120, blank=True, default="")
     destination = models.CharField(max_length=120, blank=True, default="")
+    first_bus_time = models.TimeField(
+        default=dt_time(5, 0),
+        help_text="First scheduled departure from origin (IST).",
+    )
+    last_bus_time = models.TimeField(
+        default=dt_time(22, 30),
+        help_text="Last scheduled departure from origin (IST).",
+    )
+    frequency_mins = models.PositiveIntegerField(
+        default=15,
+        validators=[MinValueValidator(1), MaxValueValidator(240)],
+        help_text="Approximate headway interval between departures in minutes.",
+    )
+    avg_trip_duration_mins = models.PositiveIntegerField(
+        default=60,
+        validators=[MinValueValidator(5), MaxValueValidator(360)],
+        help_text="Estimated end-to-end trip duration in minutes.",
+    )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
