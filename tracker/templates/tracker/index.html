@@ -1,0 +1,1485 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#020617" />
+  <meta name="description" content="Real-time crowdsourced public bus tracking across Chennai & Tamil Nadu." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="NammaVandi" />
+
+  <title>Namma Ooru Vandi — Live Bus Tracker</title>
+
+  <!-- PWA Manifest & Icons -->
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="{% static 'icons/icon.svg' %}" />
+  <link rel="icon" type="image/png" sizes="192x192" href="{% static 'icons/icon-192.png' %}" />
+  <link rel="apple-touch-icon" href="{% static 'icons/icon-192.png' %}" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            slate: {
+              950: "#020617",
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Leaflet.js CSS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+
+  <style>
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      height: 100dvh;
+      width: 100%;
+      overflow: hidden;
+      background-color: #020617;
+      color: #f8fafc;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior: none;
+    }
+
+    #map {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #020617;
+      z-index: 1;
+    }
+
+    /* Required OLED dark-mode filter for OpenStreetMap tiles */
+    .leaflet-tile-pane {
+      filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+    }
+
+    .leaflet-control-attribution {
+      background: rgba(2, 6, 23, 0.72) !important;
+      color: #94a3b8 !important;
+      font-size: 9px !important;
+      padding: 1px 5px !important;
+      backdrop-filter: blur(4px);
+    }
+
+    .leaflet-control-attribution a {
+      color: #cbd5e1 !important;
+    }
+
+    .leaflet-control-zoom {
+      border: 1px solid rgba(148, 163, 184, 0.25) !important;
+      border-radius: 12px !important;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
+    }
+
+    .leaflet-control-zoom a {
+      background: rgba(15, 23, 42, 0.92) !important;
+      color: #f8fafc !important;
+      border-bottom-color: rgba(148, 163, 184, 0.2) !important;
+      width: 38px !important;
+      height: 38px !important;
+      line-height: 38px !important;
+    }
+
+    .leaflet-control-zoom a:hover {
+      background: rgba(30, 41, 59, 0.98) !important;
+    }
+
+    /* Live bus marker pulse */
+    .bus-marker-wrapper {
+      position: relative;
+      width: 48px;
+      height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .bus-pulse-ring {
+      position: absolute;
+      inset: 4px;
+      border-radius: 9999px;
+      background: rgba(16, 185, 129, 0.35);
+      animation: busPulse 2s ease-out infinite;
+    }
+
+    .bus-pulse-ring.offline {
+      background: rgba(244, 63, 94, 0.25);
+      animation: none;
+    }
+
+    @keyframes busPulse {
+      0% {
+        transform: scale(0.75);
+        opacity: 0.9;
+      }
+      100% {
+        transform: scale(1.65);
+        opacity: 0;
+      }
+    }
+
+    .bus-icon-rotator {
+      position: relative;
+      width: 38px;
+      height: 38px;
+      border-radius: 9999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #10b981;
+      border: 3px solid #ecfdf5;
+      box-shadow: 0 0 20px rgba(16, 185, 129, 0.65), 0 4px 10px rgba(0, 0, 0, 0.55);
+      transition: background-color 250ms ease, border-color 250ms ease;
+    }
+
+    .bus-icon-rotator.offline {
+      background: #e11d48;
+      border-color: #ffe4e6;
+      box-shadow: 0 0 18px rgba(225, 29, 72, 0.55), 0 4px 10px rgba(0, 0, 0, 0.55);
+    }
+
+    .stop-tooltip {
+      background: rgba(2, 6, 23, 0.9) !important;
+      color: #f8fafc !important;
+      border: 1px solid rgba(148, 163, 184, 0.35) !important;
+      border-radius: 8px !important;
+      font-size: 11px !important;
+      font-weight: 600 !important;
+      padding: 2px 7px !important;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45) !important;
+    }
+
+    .stop-tooltip::before {
+      display: none !important;
+    }
+
+    /* Safe-area spacing for iOS/Android gesture bars and notches */
+    .safe-top {
+      padding-top: max(0.5rem, env(safe-area-inset-top));
+    }
+
+    .safe-bottom {
+      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    }
+
+    /* Smooth bottom drawer transition */
+    .sheet-body {
+      transition: max-height 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+    }
+
+    /* Keep horizontal overflow strictly disabled */
+    * {
+      box-sizing: border-box;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-50 font-sans antialiased overflow-hidden">
+  <div class="relative w-full h-[100dvh] overflow-hidden flex flex-col">
+
+    <!-- Full-screen Interactive Leaflet Dark Map -->
+    <div id="map" role="application" aria-label="Live bus map centered on Chennai"></div>
+
+    <!-- Top Header Overlay -->
+    <header class="relative z-20 safe-top px-3 pointer-events-none">
+      <div class="pointer-events-auto max-w-2xl mx-auto rounded-2xl bg-slate-950/90 backdrop-blur-md border border-slate-800/90 shadow-2xl px-3 py-2.5">
+        <div class="flex items-center justify-between gap-2 min-w-0">
+          <!-- Brand + Active Route Badge -->
+          <div class="flex items-center gap-2 min-w-0">
+            <img
+              src="{% static 'icons/icon.svg' %}"
+              alt="NammaVandi"
+              class="w-9 h-9 rounded-xl shrink-0 border border-amber-500/30 bg-slate-900"
+            />
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <h1 class="text-sm sm:text-base font-bold tracking-tight text-slate-50 truncate">
+                  Namma Ooru Vandi
+                </h1>
+                <span
+                  id="activeRouteBadge"
+                  class="hidden shrink-0 px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[11px] font-extrabold tracking-wide"
+                ></span>
+              </div>
+              <div class="flex items-center gap-2 text-[11px] text-slate-400">
+                <span id="wsStatusBadge" class="inline-flex items-center gap-1.5 font-semibold text-slate-400">
+                  <span id="wsStatusDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+                  <span id="wsStatusText">Offline</span>
+                </span>
+                <span class="text-slate-700">•</span>
+                <span class="inline-flex items-center gap-1 text-slate-300 font-medium">
+                  <svg class="w-3.5 h-3.5 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="4" />
+                    <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                  </svg>
+                  <span id="broadcasterCount">0</span>
+                  <span class="hidden sm:inline">sharing</span>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- PWA Install Prompt Button (shown only when browser fires beforeinstallprompt) -->
+          <button
+            id="installAppBtn"
+            type="button"
+            class="hidden shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-bold text-xs shadow-lg transition"
+            aria-label="Install NammaVandi App"
+          >
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <path d="M12 3v12" />
+              <path d="m7 10 5 5 5-5" />
+              <path d="M5 21h14" />
+            </svg>
+            Install App
+          </button>
+        </div>
+
+        <!-- Inline Alert / Error Banner (no browser alert() popups) -->
+        <div
+          id="inlineBanner"
+          role="alert"
+          class="hidden mt-2 rounded-xl px-3 py-2 text-xs font-medium flex items-start justify-between gap-2 border"
+        >
+          <div class="flex items-start gap-2 min-w-0">
+            <svg id="bannerIcon" class="w-4 h-4 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="8" x2="12" y2="12" />
+              <line x1="12" y1="16" x2="12.01" y2="16" />
+            </svg>
+            <span id="bannerMessage" class="break-words leading-snug"></span>
+          </div>
+          <button
+            id="dismissBannerBtn"
+            type="button"
+            class="shrink-0 p-0.5 rounded opacity-80 hover:opacity-100"
+            aria-label="Dismiss notification"
+          >
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Spacer pushes bottom controls to the bottom while letting map drag freely -->
+    <div class="flex-1 pointer-events-none"></div>
+
+    <!-- Floating Map Recenter Button -->
+    <div class="relative z-20 px-3 pb-2 pointer-events-none max-w-2xl w-full mx-auto flex justify-end">
+      <button
+        id="recenterBtn"
+        type="button"
+        class="pointer-events-auto w-11 h-11 rounded-2xl bg-slate-900/92 hover:bg-slate-800 active:scale-95 border border-slate-700/80 shadow-xl flex items-center justify-center text-amber-400 transition"
+        title="Center map on live bus"
+        aria-label="Center map on live bus"
+      >
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+          <circle cx="12" cy="12" r="8" stroke-opacity="0.45" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Bottom Sheet Drawer -->
+    <section
+      aria-label="Bus tracking controls"
+      class="relative z-20 w-full max-w-2xl mx-auto px-2 sm:px-3 safe-bottom"
+    >
+      <div class="rounded-t-3xl sm:rounded-3xl bg-slate-950/94 backdrop-blur-lg border border-slate-800/95 shadow-[0_-12px_40px_rgba(0,0,0,0.65)] overflow-hidden">
+        <!-- Sheet Drag / Collapse Toggle -->
+        <button
+          id="sheetToggleBtn"
+          type="button"
+          class="w-full flex items-center justify-center pt-2.5 pb-1.5 cursor-pointer"
+          aria-expanded="true"
+          aria-label="Toggle tracking drawer"
+        >
+          <span class="w-10 h-1 rounded-full bg-slate-700"></span>
+        </button>
+
+        <div class="px-3.5 pb-3.5 space-y-2.5">
+          <!-- Route Search Row + Track Button -->
+          <form id="trackForm" class="flex items-stretch gap-2" autocomplete="off">
+            <div class="relative flex-1 min-w-0">
+              <label for="routeInput" class="sr-only">Bus route number</label>
+              <input
+                id="routeInput"
+                name="route"
+                type="text"
+                list="configuredRoutes"
+                inputmode="text"
+                maxlength="20"
+                autocapitalize="characters"
+                spellcheck="false"
+                placeholder="Route e.g. 70V, 21G, M70"
+                class="w-full h-12 px-3.5 rounded-2xl bg-slate-900 border border-slate-700 focus:border-amber-400 focus:ring-2 focus:ring-amber-400/25 outline-none text-slate-50 placeholder-slate-500 font-bold text-base uppercase tracking-wider transition"
+              />
+              <datalist id="configuredRoutes"></datalist>
+            </div>
+            <button
+              id="trackBtn"
+              type="submit"
+              class="shrink-0 h-12 px-5 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-extrabold text-sm tracking-wide shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-1.5"
+            >
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+              Track
+            </button>
+          </form>
+
+          <!-- Collapsible Controls & Telemetry Strip -->
+          <div id="sheetBody" class="sheet-body space-y-2.5 max-h-[52dvh] opacity-100 overflow-y-auto overflow-x-hidden">
+            <!-- Share Live GPS Toggle Button -->
+            <button
+              id="shareGpsBtn"
+              type="button"
+              aria-pressed="false"
+              class="w-full h-12 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-bold text-sm tracking-wide shadow-lg shadow-emerald-600/20 transition flex items-center justify-center gap-2 border border-emerald-400/30"
+            >
+              <svg id="shareGpsIcon" class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                <path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z" />
+                <circle cx="12" cy="10" r="2.5" />
+              </svg>
+              <span id="shareGpsLabel">Share Live GPS (I'm on this Bus)</span>
+            </button>
+
+            <!-- Live Bus Status Sub-bar -->
+            <div class="flex items-center justify-between gap-2 px-1 text-[11px]">
+              <span id="busStatePill" class="inline-flex items-center gap-1.5 font-semibold text-slate-400">
+                <span id="busStateDot" class="w-2 h-2 rounded-full bg-slate-600"></span>
+                <span id="busStateLabel">Enter a route number to begin</span>
+              </span>
+              <span id="lastUpdatedLabel" class="text-slate-400 font-medium tabular-nums">—</span>
+            </div>
+
+            <!-- Live Info Strip: Next Stop, Distance, ETA, Speed, GPS Accuracy -->
+            <div class="rounded-2xl bg-slate-900/95 border border-slate-800 overflow-hidden">
+              <!-- Next Stop Highlight Row -->
+              <div class="px-3.5 py-2.5 border-b border-slate-800/90 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Next Stop
+                  </div>
+                  <div id="metricNextStop" class="text-sm font-bold text-slate-50 truncate">
+                    —
+                  </div>
+                </div>
+                <div id="routeMetaText" class="text-[10px] font-medium text-slate-400 text-right truncate max-w-[44%]"></div>
+              </div>
+
+              <!-- 4-Column Telemetry Metrics -->
+              <div class="grid grid-cols-4 divide-x divide-slate-800/90 text-center">
+                <div class="px-1.5 py-2.5">
+                  <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                    Distance
+                  </div>
+                  <div class="mt-0.5 text-sm font-extrabold text-amber-300 tabular-nums">
+                    <span id="metricDistance">—</span>
+                    <span class="text-[10px] font-semibold text-slate-400">km</span>
+                  </div>
+                </div>
+
+                <div class="px-1.5 py-2.5">
+                  <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                    ETA
+                  </div>
+                  <div class="mt-0.5 text-sm font-extrabold text-emerald-400 tabular-nums">
+                    <span id="metricEta">—</span>
+                    <span class="text-[10px] font-semibold text-slate-400">min</span>
+                  </div>
+                </div>
+
+                <div class="px-1.5 py-2.5">
+                  <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                    Speed
+                  </div>
+                  <div class="mt-0.5 text-sm font-extrabold text-slate-50 tabular-nums">
+                    <span id="metricSpeed">—</span>
+                    <span class="text-[10px] font-semibold text-slate-400">km/h</span>
+                  </div>
+                </div>
+
+                <div class="px-1.5 py-2.5">
+                  <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                    Accuracy
+                  </div>
+                  <div class="mt-0.5 text-sm font-extrabold text-sky-300 tabular-nums">
+                    <span id="metricAccuracy">—</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Wake Lock & Real GPS Notice -->
+            <div class="flex items-center justify-between gap-2 px-1 text-[10px] text-slate-500">
+              <span class="inline-flex items-center gap-1">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500/80"></span>
+                Real device GPS only
+              </span>
+              <span id="wakeLockStatus" class="text-slate-400 font-medium"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Leaflet.js -->
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <script>
+    (() => {
+      "use strict";
+
+      // -------------------------------------------------------------------
+      // Constants & State
+      // -------------------------------------------------------------------
+      const CHENNAI_CENTER = [13.0827, 80.2707];
+      const INITIAL_ZOOM = 13;
+      const WS_RECONNECT_BASE_MS = 2000;
+      const WS_RECONNECT_MAX_MS = 15000;
+      const MARKER_ANIM_DURATION_MS = 900;
+      const GEO_OPTIONS = {
+        enableHighAccuracy: true,
+        maximumAge: 2000,
+        timeout: 10000,
+      };
+      const MAX_ACCURACY_METERS = 150;
+      const MAX_SPEED_KMPH = 100;
+
+      const state = {
+        activeRoute: "",
+        ws: null,
+        wsReconnectTimer: null,
+        wsReconnectDelay: WS_RECONNECT_BASE_MS,
+        intentionalClose: false,
+        keepAliveTimer: null,
+
+        isSharingGps: false,
+        geoWatchId: null,
+        wakeLockSentinel: null,
+        localAccuracy: null,
+
+        busMarker: null,
+        accuracyCircle: null,
+        busLatLng: null,
+        busTargetLatLng: null,
+        busHeading: 0,
+        busStatus: "waiting",
+        animFrameId: null,
+        hasCenteredOnBus: false,
+
+        lastPingEpochMs: null,
+        stopsLayer: null,
+        routePolyline: null,
+        configuredStops: [],
+        stopMarkersBySeq: new Map(),
+
+        deferredInstallPrompt: null,
+        sheetExpanded: true,
+      };
+
+      // -------------------------------------------------------------------
+      // DOM References
+      // -------------------------------------------------------------------
+      const el = {
+        routeInput: document.getElementById("routeInput"),
+        configuredRoutes: document.getElementById("configuredRoutes"),
+        trackForm: document.getElementById("trackForm"),
+        trackBtn: document.getElementById("trackBtn"),
+        activeRouteBadge: document.getElementById("activeRouteBadge"),
+        wsStatusBadge: document.getElementById("wsStatusBadge"),
+        wsStatusDot: document.getElementById("wsStatusDot"),
+        wsStatusText: document.getElementById("wsStatusText"),
+        broadcasterCount: document.getElementById("broadcasterCount"),
+        installAppBtn: document.getElementById("installAppBtn"),
+
+        inlineBanner: document.getElementById("inlineBanner"),
+        bannerMessage: document.getElementById("bannerMessage"),
+        dismissBannerBtn: document.getElementById("dismissBannerBtn"),
+
+        recenterBtn: document.getElementById("recenterBtn"),
+        sheetToggleBtn: document.getElementById("sheetToggleBtn"),
+        sheetBody: document.getElementById("sheetBody"),
+
+        shareGpsBtn: document.getElementById("shareGpsBtn"),
+        shareGpsLabel: document.getElementById("shareGpsLabel"),
+        busStateDot: document.getElementById("busStateDot"),
+        busStateLabel: document.getElementById("busStateLabel"),
+        lastUpdatedLabel: document.getElementById("lastUpdatedLabel"),
+
+        metricNextStop: document.getElementById("metricNextStop"),
+        routeMetaText: document.getElementById("routeMetaText"),
+        metricDistance: document.getElementById("metricDistance"),
+        metricEta: document.getElementById("metricEta"),
+        metricSpeed: document.getElementById("metricSpeed"),
+        metricAccuracy: document.getElementById("metricAccuracy"),
+        wakeLockStatus: document.getElementById("wakeLockStatus"),
+      };
+
+      // -------------------------------------------------------------------
+      // Initialize Leaflet Map (OpenStreetMap + OLED Dark Filter)
+      // -------------------------------------------------------------------
+      const map = L.map("map", {
+        center: CHENNAI_CENTER,
+        zoom: INITIAL_ZOOM,
+        zoomControl: false,
+        attributionControl: true,
+      });
+
+      L.control.zoom({ position: "bottomright" }).addTo(map);
+
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        minZoom: 6,
+        attribution: "&copy; OpenStreetMap contributors",
+      }).addTo(map);
+
+      state.stopsLayer = L.layerGroup().addTo(map);
+
+      // -------------------------------------------------------------------
+      // Inline Banner Helpers (Zero browser alert() popups)
+      // -------------------------------------------------------------------
+      function showBanner(message, tone = "error") {
+        const toneClasses = {
+          error: "bg-rose-950/90 border-rose-500/50 text-rose-100",
+          warning: "bg-amber-950/90 border-amber-500/50 text-amber-100",
+          info: "bg-sky-950/90 border-sky-500/50 text-sky-100",
+          success: "bg-emerald-950/90 border-emerald-500/50 text-emerald-100",
+        };
+        el.inlineBanner.className =
+          "mt-2 rounded-xl px-3 py-2 text-xs font-medium flex items-start justify-between gap-2 border " +
+          (toneClasses[tone] || toneClasses.info);
+        el.bannerMessage.textContent = message;
+      }
+
+      function hideBanner() {
+        el.inlineBanner.classList.add("hidden");
+      }
+
+      el.dismissBannerBtn.addEventListener("click", hideBanner);
+
+      // Check HTTPS requirement for mobile HTML5 Geolocation on startup
+      function isSecureForGeolocation() {
+        if (window.isSecureContext) {
+          return true;
+        }
+        const host = window.location.hostname;
+        return host === "localhost" || host === "127.0.0.1" || host === "::1";
+      }
+
+      if (!isSecureForGeolocation()) {
+        showBanner(
+          "HTTPS is required for live mobile GPS sharing. Open this app over https:// or localhost.",
+          "warning"
+        );
+      }
+
+      // -------------------------------------------------------------------
+      // UI Status Helpers
+      // -------------------------------------------------------------------
+      function setWsStatus(status) {
+        const config = {
+          live: {
+            text: "Live",
+            dot: "bg-emerald-400 animate-pulse",
+            label: "text-emerald-400",
+          },
+          reconnecting: {
+            text: "Reconnecting...",
+            dot: "bg-amber-400 animate-pulse",
+            label: "text-amber-400",
+          },
+          offline: {
+            text: "Offline",
+            dot: "bg-rose-500",
+            label: "text-rose-400",
+          },
+        }[status] || {
+          text: "Offline",
+          dot: "bg-slate-500",
+          label: "text-slate-400",
+        };
+
+        el.wsStatusText.textContent = config.text;
+        el.wsStatusDot.className = `w-2 h-2 rounded-full ${config.dot}`;
+        el.wsStatusBadge.className = `inline-flex items-center gap-1.5 font-semibold ${config.label}`;
+      }
+
+      function setBusState(status, labelText) {
+        state.busStatus = status;
+        const mapStyle = {
+          live: { dot: "bg-emerald-400 animate-pulse", text: "text-emerald-300" },
+          offline: { dot: "bg-rose-500", text: "text-rose-300" },
+          waiting: { dot: "bg-amber-400", text: "text-amber-300" },
+        }[status] || { dot: "bg-slate-500", text: "text-slate-400" };
+
+        el.busStateDot.className = `w-2 h-2 rounded-full ${mapStyle.dot}`;
+        el.busStateLabel.className = `font-semibold ${mapStyle.text}`;
+        el.busStateLabel.textContent = labelText;
+
+        updateMarkerVisualStatus(status);
+      }
+
+      function normalizeRoute(raw) {
+        return (raw || "")
+          .toUpperCase()
+          .replace(/[^A-Z0-9_-]/g, "")
+          .slice(0, 20);
+      }
+
+      function formatAge(seconds) {
+        if (seconds === null || seconds === undefined || Number.isNaN(seconds)) {
+          return "—";
+        }
+        const s = Math.max(0, Math.floor(seconds));
+        if (s < 5) return "Just now";
+        if (s < 60) return `Updated ${s}s ago`;
+        const mins = Math.floor(s / 60);
+        const rem = s % 60;
+        return rem > 0 ? `Updated ${mins}m ${rem}s ago` : `Updated ${mins}m ago`;
+      }
+
+      // Live ticking "Updated Xs ago" label
+      setInterval(() => {
+        if (!state.lastPingEpochMs) {
+          el.lastUpdatedLabel.textContent = "—";
+          return;
+        }
+        const ageSec = (Date.now() - state.lastPingEpochMs) / 1000;
+        el.lastUpdatedLabel.textContent = formatAge(ageSec);
+        if (ageSec >= 120 && state.busStatus === "live") {
+          setBusState("offline", "Offline / Signal Lost");
+        }
+      }, 1000);
+
+      // -------------------------------------------------------------------
+      // Bus Marker & Smooth Interpolation (No Teleporting Jumps)
+      // -------------------------------------------------------------------
+      function buildBusIconHtml(heading, status) {
+        const deg = Number.isFinite(heading) ? heading : 0;
+        const offlineClass = status === "offline" ? " offline" : "";
+        return `
+          <div class="bus-marker-wrapper">
+            <div class="bus-pulse-ring${offlineClass}"></div>
+            <div class="bus-icon-rotator${offlineClass}" data-bus-rotator style="transform: rotate(${deg}deg);">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <path d="M12 2L19 20L12 16L5 20L12 2Z" fill="#020617" stroke="#f8fafc" stroke-width="1.2" stroke-linejoin="round"/>
+              </svg>
+            </div>
+          </div>
+        `;
+      }
+
+      function updateMarkerVisualStatus(status) {
+        if (!state.busMarker) return;
+        const elRoot = state.busMarker.getElement();
+        if (!elRoot) return;
+        const ring = elRoot.querySelector(".bus-pulse-ring");
+        const rot = elRoot.querySelector("[data-bus-rotator]");
+        if (ring) ring.classList.toggle("offline", status === "offline");
+        if (rot) rot.classList.toggle("offline", status === "offline");
+      }
+
+      function shortestAngleDelta(fromDeg, toDeg) {
+        return ((toDeg - fromDeg + 540) % 360) - 180;
+      }
+
+      function animateBusMarker(targetLat, targetLng, targetHeading, accuracyMeters, status) {
+        const nextLatLng = [targetLat, targetLng];
+
+        if (!state.busMarker) {
+          state.busLatLng = nextLatLng;
+          state.busTargetLatLng = nextLatLng;
+          state.busHeading = Number.isFinite(targetHeading) ? targetHeading : 0;
+
+          const icon = L.divIcon({
+            className: "nammavandi-bus-icon",
+            html: buildBusIconHtml(state.busHeading, status),
+            iconSize: [48, 48],
+            iconAnchor: [24, 24],
+          });
+
+          state.busMarker = L.marker(nextLatLng, { icon, zIndexOffset: 1000 }).addTo(map);
+          state.accuracyCircle = L.circle(nextLatLng, {
+            radius: Math.max(8, accuracyMeters || 15),
+            color: status === "offline" ? "#f43f5e" : "#10b981",
+            fillColor: status === "offline" ? "#f43f5e" : "#10b981",
+            fillOpacity: 0.12,
+            weight: 1.5,
+            opacity: 0.5,
+          }).addTo(map);
+
+          if (!state.hasCenteredOnBus) {
+            state.hasCenteredOnBus = true;
+            map.flyTo(nextLatLng, Math.max(map.getZoom(), 15), { duration: 0.8 });
+          }
+          return;
+        }
+
+        if (state.animFrameId) {
+          cancelAnimationFrame(state.animFrameId);
+          state.animFrameId = null;
+        }
+
+        const current = state.busMarker.getLatLng();
+        const startLat = current.lat;
+        const startLng = current.lng;
+        const startHeading = state.busHeading;
+        const endHeading = Number.isFinite(targetHeading) ? targetHeading : startHeading;
+        const deltaHeading = shortestAngleDelta(startHeading, endHeading);
+        const startTime = performance.now();
+
+        state.busTargetLatLng = nextLatLng;
+
+        // Update accuracy circle styling immediately
+        if (state.accuracyCircle) {
+          state.accuracyCircle.setRadius(Math.max(8, accuracyMeters || 15));
+          const circleColor = status === "offline" ? "#f43f5e" : "#10b981";
+          state.accuracyCircle.setStyle({ color: circleColor, fillColor: circleColor });
+        }
+
+        const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+
+        const step = (now) => {
+          const rawT = Math.min(1, (now - startTime) / MARKER_ANIM_DURATION_MS);
+          const eased = easeOutCubic(rawT);
+
+          const lat = startLat + (targetLat - startLat) * eased;
+          const lng = startLng + (targetLng - startLng) * eased;
+          const hdg = (startHeading + deltaHeading * eased + 360) % 360;
+
+          state.busMarker.setLatLng([lat, lng]);
+          if (state.accuracyCircle) {
+            state.accuracyCircle.setLatLng([lat, lng]);
+          }
+          state.busLatLng = [lat, lng];
+          state.busHeading = hdg;
+
+          const elRoot = state.busMarker.getElement();
+          const rotator = elRoot ? elRoot.querySelector("[data-bus-rotator]") : null;
+          if (rotator) {
+            rotator.style.transform = `rotate(${hdg.toFixed(1)}deg)`;
+          }
+
+          if (rawT < 1) {
+            state.animFrameId = requestAnimationFrame(step);
+          } else {
+            state.animFrameId = null;
+          }
+        };
+
+        state.animFrameId = requestAnimationFrame(step);
+        updateMarkerVisualStatus(status);
+      }
+
+      function clearBusMarker() {
+        if (state.animFrameId) {
+          cancelAnimationFrame(state.animFrameId);
+          state.animFrameId = null;
+        }
+        if (state.busMarker) {
+          map.removeLayer(state.busMarker);
+          state.busMarker = null;
+        }
+        if (state.accuracyCircle) {
+          map.removeLayer(state.accuracyCircle);
+          state.accuracyCircle = null;
+        }
+        state.busLatLng = null;
+        state.busTargetLatLng = null;
+        state.hasCenteredOnBus = false;
+      }
+
+      // -------------------------------------------------------------------
+      // Route Metadata & Stop Overlays (from real DB records)
+      // -------------------------------------------------------------------
+      async function loadConfiguredRouteList() {
+        try {
+          const res = await fetch("/api/routes/");
+          if (!res.ok) return;
+          const data = await res.json();
+          el.configuredRoutes.innerHTML = "";
+          (data.routes || []).forEach((route) => {
+            const opt = document.createElement("option");
+            opt.value = route.route_number;
+            if (route.origin || route.destination) {
+              opt.label = `${route.origin || "?"} → ${route.destination || "?"}`;
+            }
+            el.configuredRoutes.appendChild(opt);
+          });
+        } catch {
+          // Offline or unreachable; user can still type any route number
+        }
+      }
+
+      async function loadRouteMetadata(routeNumber) {
+        state.stopsLayer.clearLayers();
+        state.stopMarkersBySeq.clear();
+        state.configuredStops = [];
+        state.routePolyline = null;
+        el.routeMetaText.textContent = "";
+
+        try {
+          const res = await fetch(`/api/routes/${encodeURIComponent(routeNumber)}/`);
+          if (!res.ok) return;
+          const data = await res.json();
+
+          if (data.origin && data.destination) {
+            el.routeMetaText.textContent = `${data.origin} → ${data.destination}`;
+          } else if (data.exists && (data.stops || []).length === 0) {
+            el.routeMetaText.textContent = "No stops configured";
+          }
+
+          const stops = data.stops || [];
+          state.configuredStops = stops;
+
+          if (stops.length > 0) {
+            const latlngs = stops.map((s) => [s.latitude, s.longitude]);
+            state.routePolyline = L.polyline(latlngs, {
+              color: "#f59e0b",
+              weight: 3.5,
+              opacity: 0.72,
+              dashArray: "7 6",
+            }).addTo(state.stopsLayer);
+
+            stops.forEach((stop) => {
+              const marker = L.circleMarker([stop.latitude, stop.longitude], {
+                radius: 5.5,
+                color: "#fbbf24",
+                fillColor: "#0f172a",
+                fillOpacity: 1,
+                weight: 2,
+              })
+                .bindTooltip(`${stop.sequence_order}. ${stop.name}`, {
+                  className: "stop-tooltip",
+                  direction: "top",
+                  offset: [0, -6],
+                })
+                .addTo(state.stopsLayer);
+
+              state.stopMarkersBySeq.set(stop.sequence_order, marker);
+            });
+
+            if (!state.hasCenteredOnBus) {
+              map.fitBounds(state.routePolyline.getBounds(), {
+                padding: [64, 64],
+                maxZoom: 14,
+              });
+            }
+          }
+        } catch {
+          // Non-fatal metadata fetch failure
+        }
+      }
+
+      function highlightNextStopMarker(nextSeq) {
+        state.stopMarkersBySeq.forEach((marker, seq) => {
+          const isNext = nextSeq !== null && nextSeq !== undefined && seq === nextSeq;
+          marker.setStyle({
+            radius: isNext ? 8.5 : 5.5,
+            color: isNext ? "#34d399" : "#fbbf24",
+            fillColor: isNext ? "#10b981" : "#0f172a",
+            weight: isNext ? 3 : 2,
+          });
+        });
+      }
+
+      // -------------------------------------------------------------------
+      // WebSocket Connection & Exponential Backoff Auto-Reconnect (2s -> 15s)
+      // -------------------------------------------------------------------
+      function clearWsTimers() {
+        if (state.wsReconnectTimer) {
+          clearTimeout(state.wsReconnectTimer);
+          state.wsReconnectTimer = null;
+        }
+        if (state.keepAliveTimer) {
+          clearInterval(state.keepAliveTimer);
+          state.keepAliveTimer = null;
+        }
+      }
+
+      function disconnectWebSocket() {
+        state.intentionalClose = true;
+        clearWsTimers();
+        if (state.ws) {
+          try {
+            state.ws.close(1000, "Route switched");
+          } catch {
+            // ignore
+          }
+          state.ws = null;
+        }
+      }
+
+      function scheduleReconnect() {
+        if (state.intentionalClose || !state.activeRoute) return;
+        clearWsTimers();
+        setWsStatus("reconnecting");
+
+        const delay = state.wsReconnectDelay;
+        state.wsReconnectDelay = Math.min(WS_RECONNECT_MAX_MS, delay * 2);
+
+        state.wsReconnectTimer = setTimeout(() => {
+          if (!state.intentionalClose && state.activeRoute) {
+            connectWebSocket(state.activeRoute, true);
+          }
+        }, delay);
+      }
+
+      function connectWebSocket(routeNumber, isReconnect = false) {
+        if (!routeNumber) return;
+
+        if (!isReconnect) {
+          disconnectWebSocket();
+          state.wsReconnectDelay = WS_RECONNECT_BASE_MS;
+        } else {
+          clearWsTimers();
+        }
+
+        state.intentionalClose = false;
+        const wsScheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+        const wsUrl = `${wsScheme}//${window.location.host}/ws/bus/${encodeURIComponent(routeNumber)}/`;
+
+        setWsStatus("reconnecting");
+
+        let socket;
+        try {
+          socket = new WebSocket(wsUrl);
+        } catch {
+          scheduleReconnect();
+          return;
+        }
+
+        state.ws = socket;
+
+        socket.addEventListener("open", () => {
+          if (state.ws !== socket) return;
+          state.wsReconnectDelay = WS_RECONNECT_BASE_MS;
+          setWsStatus("live");
+          hideBannerIfConnectionWarning();
+
+          // Send lightweight keepalive every 25s
+          state.keepAliveTimer = setInterval(() => {
+            if (socket.readyState === WebSocket.OPEN) {
+              socket.send(JSON.stringify({ type: "ping" }));
+            }
+          }, 25000);
+        });
+
+        socket.addEventListener("message", (event) => {
+          if (state.ws !== socket) return;
+          let msg;
+          try {
+            msg = JSON.parse(event.data);
+          } catch {
+            return;
+          }
+
+          if (msg.type === "bus_update") {
+            applyTelemetryUpdate(msg);
+          } else if (msg.type === "gps_rejected") {
+            showBanner(msg.message || "GPS fix ignored due to signal glitch.", "warning");
+          } else if (msg.type === "error") {
+            showBanner(msg.message || "Connection telemetry error.", "error");
+          }
+        });
+
+        socket.addEventListener("close", () => {
+          if (state.ws !== socket) return;
+          clearWsTimers();
+          if (!state.intentionalClose) {
+            scheduleReconnect();
+          } else {
+            setWsStatus("offline");
+          }
+        });
+
+        socket.addEventListener("error", () => {
+          if (state.ws !== socket) return;
+          // Close handler will trigger exponential backoff reconnect
+        });
+      }
+
+      function hideBannerIfConnectionWarning() {
+        const text = el.bannerMessage.textContent || "";
+        if (text.includes("Reconnecting") || text.includes("WebSocket")) {
+          hideBanner();
+        }
+      }
+
+      function applyTelemetryUpdate(payload) {
+        const count = Number.isFinite(payload.active_broadcasters)
+          ? payload.active_broadcasters
+          : 0;
+        el.broadcasterCount.textContent = String(count);
+
+        const status = payload.status || "waiting";
+        const label = payload.status_label || "Waiting for GPS";
+        setBusState(status, label);
+
+        if (payload.next_stop_name) {
+          el.metricNextStop.textContent = payload.next_stop_name;
+        } else if (state.configuredStops.length === 0) {
+          el.metricNextStop.textContent = "No stops set";
+        } else {
+          el.metricNextStop.textContent = "—";
+        }
+
+        highlightNextStopMarker(payload.next_stop_sequence ?? null);
+
+        el.metricDistance.textContent =
+          payload.distance_km !== null && payload.distance_km !== undefined
+            ? Number(payload.distance_km).toFixed(2)
+            : "—";
+
+        el.metricEta.textContent =
+          payload.eta_minutes !== null && payload.eta_minutes !== undefined
+            ? Number(payload.eta_minutes).toFixed(1)
+            : "—";
+
+        el.metricSpeed.textContent =
+          payload.live_speed_kmph !== null && payload.live_speed_kmph !== undefined
+            ? Number(payload.live_speed_kmph).toFixed(1)
+            : "—";
+
+        const acc =
+          state.isSharingGps && Number.isFinite(state.localAccuracy)
+            ? state.localAccuracy
+            : payload.accuracy_meters;
+        el.metricAccuracy.textContent =
+          acc !== null && acc !== undefined && Number.isFinite(Number(acc))
+            ? `±${Math.round(Number(acc))}m`
+            : "—";
+
+        if (payload.last_ping_iso) {
+          state.lastPingEpochMs = Date.parse(payload.last_ping_iso);
+        } else if (
+          payload.last_updated_seconds_ago !== null &&
+          payload.last_updated_seconds_ago !== undefined
+        ) {
+          state.lastPingEpochMs = Date.now() - payload.last_updated_seconds_ago * 1000;
+        } else {
+          state.lastPingEpochMs = null;
+        }
+
+        if (state.lastPingEpochMs) {
+          el.lastUpdatedLabel.textContent = formatAge(
+            (Date.now() - state.lastPingEpochMs) / 1000
+          );
+        } else {
+          el.lastUpdatedLabel.textContent = "No pings yet";
+        }
+
+        if (
+          Number.isFinite(payload.latitude) &&
+          Number.isFinite(payload.longitude)
+        ) {
+          animateBusMarker(
+            payload.latitude,
+            payload.longitude,
+            payload.heading,
+            payload.accuracy_meters,
+            status
+          );
+        }
+      }
+
+      // -------------------------------------------------------------------
+      // Route Selection Handler
+      // -------------------------------------------------------------------
+      function resetMetricsDisplay() {
+        el.metricNextStop.textContent = "—";
+        el.metricDistance.textContent = "—";
+        el.metricEta.textContent = "—";
+        el.metricSpeed.textContent = "—";
+        el.metricAccuracy.textContent = "—";
+        el.broadcasterCount.textContent = "0";
+        el.lastUpdatedLabel.textContent = "—";
+        state.lastPingEpochMs = null;
+      }
+
+      function startTrackingRoute(rawRoute) {
+        const normalized = normalizeRoute(rawRoute);
+        if (!normalized) {
+          showBanner("Enter a valid bus route number (for example: 70V, 21G, M70).", "warning");
+          el.routeInput.focus();
+          return false;
+        }
+
+        if (state.isSharingGps && state.activeRoute && state.activeRoute !== normalized) {
+          stopSharingGps();
+        }
+
+        el.routeInput.value = normalized;
+        state.activeRoute = normalized;
+        el.activeRouteBadge.textContent = normalized;
+        el.activeRouteBadge.classList.remove("hidden");
+
+        // Update shareable URL query parameter cleanly without reload
+        const url = new URL(window.location.href);
+        url.searchParams.set("route", normalized);
+        window.history.replaceState({}, "", url.toString());
+
+        clearBusMarker();
+        resetMetricsDisplay();
+        setBusState("waiting", `Connecting to ${normalized}...`);
+        loadRouteMetadata(normalized);
+        connectWebSocket(normalized, false);
+        return true;
+      }
+
+      el.routeInput.addEventListener("input", (event) => {
+        const pos = event.target.selectionStart;
+        const normalized = normalizeRoute(event.target.value);
+        if (event.target.value !== normalized) {
+          event.target.value = normalized;
+          if (typeof pos === "number") {
+            event.target.setSelectionRange(
+              Math.min(pos, normalized.length),
+              Math.min(pos, normalized.length)
+            );
+          }
+        }
+      });
+
+      el.trackForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        startTrackingRoute(el.routeInput.value);
+        el.routeInput.blur();
+      });
+
+      // -------------------------------------------------------------------
+      // Screen Wake Lock API (keeps phone screen active while sharing GPS)
+      // -------------------------------------------------------------------
+      async function acquireWakeLock() {
+        if (!("wakeLock" in navigator) || !navigator.wakeLock?.request) {
+          el.wakeLockStatus.textContent = "";
+          return;
+        }
+        try {
+          state.wakeLockSentinel = await navigator.wakeLock.request("screen");
+          el.wakeLockStatus.textContent = "Screen awake lock active";
+          state.wakeLockSentinel.addEventListener("release", () => {
+            if (!state.isSharingGps) {
+              el.wakeLockStatus.textContent = "";
+            }
+          });
+        } catch {
+          el.wakeLockStatus.textContent = "Wake lock unavailable";
+        }
+      }
+
+      async function releaseWakeLock() {
+        if (state.wakeLockSentinel) {
+          try {
+            await state.wakeLockSentinel.release();
+          } catch {
+            // ignore
+          }
+          state.wakeLockSentinel = null;
+        }
+        el.wakeLockStatus.textContent = "";
+      }
+
+      // -------------------------------------------------------------------
+      // Live HTML5 Geolocation GPS Sharing (NO fake/demo data)
+      // -------------------------------------------------------------------
+      function updateShareButtonUI(active) {
+        el.shareGpsBtn.setAttribute("aria-pressed", String(active));
+        if (active) {
+          el.shareGpsBtn.className =
+            "w-full h-12 px-4 rounded-2xl bg-rose-600 hover:bg-rose-500 active:scale-[0.99] text-white font-bold text-sm tracking-wide shadow-lg shadow-rose-600/25 transition flex items-center justify-center gap-2 border border-rose-400/40";
+          el.shareGpsLabel.textContent = "Stop Sharing Live GPS";
+        } else {
+          el.shareGpsBtn.className =
+            "w-full h-12 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-bold text-sm tracking-wide shadow-lg shadow-emerald-600/20 transition flex items-center justify-center gap-2 border border-emerald-400/30";
+          el.shareGpsLabel.textContent = "Share Live GPS (I'm on this Bus)";
+        }
+      }
+
+      function handleGeoPosition(position) {
+        if (!state.isSharingGps) return;
+        const coords = position.coords;
+        const accuracy = coords.accuracy;
+        state.localAccuracy = accuracy;
+        el.metricAccuracy.textContent = Number.isFinite(accuracy)
+          ? `±${Math.round(accuracy)}m`
+          : "—";
+
+        // Client-side weak satellite signal feedback (server also validates strictly)
+        if (!Number.isFinite(accuracy) || accuracy > MAX_ACCURACY_METERS) {
+          showBanner(
+            `Weak GPS signal (±${Math.round(accuracy || 0)}m). Move near a bus window for better satellite accuracy.`,
+            "warning"
+          );
+          return;
+        }
+
+        // Convert m/s reported by Geolocation API to km/h
+        let speedKmph = null;
+        if (coords.speed !== null && coords.speed !== undefined && Number.isFinite(coords.speed)) {
+          speedKmph = Math.max(0, coords.speed * 3.6);
+          if (speedKmph > MAX_SPEED_KMPH) {
+            showBanner(
+              `Ignored GPS speed spike (${speedKmph.toFixed(1)} km/h). Waiting for next valid fix.`,
+              "warning"
+            );
+            return;
+          }
+        }
+
+        const heading =
+          coords.heading !== null && coords.heading !== undefined && Number.isFinite(coords.heading)
+            ? coords.heading
+            : null;
+
+        if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+          showBanner("Waiting for live WebSocket connection to upload your GPS fix...", "info");
+          return;
+        }
+
+        hideBanner();
+        state.ws.send(
+          JSON.stringify({
+            type: "gps_ping",
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            speed_kmph: speedKmph,
+            heading,
+            accuracy_meters: accuracy,
+            timestamp: position.timestamp,
+          })
+        );
+      }
+
+      function handleGeoError(err) {
+        if (!err) return;
+        switch (err.code) {
+          case err.PERMISSION_DENIED:
+            showBanner(
+              "Location permission denied. Enable GPS access for this site in your browser settings to share live bus location.",
+              "error"
+            );
+            stopSharingGps();
+            break;
+          case err.POSITION_UNAVAILABLE:
+            showBanner(
+              "GPS signal unavailable. Turn on device Location / High Accuracy mode and try near a window.",
+              "warning"
+            );
+            break;
+          case err.TIMEOUT:
+            showBanner(
+              "GPS lock timed out. Searching for satellite signal...",
+              "warning"
+            );
+            break;
+          default:
+            showBanner("Unable to read device GPS location.", "error");
+        }
+      }
+
+      function startSharingGps() {
+        if (!isSecureForGeolocation()) {
+          showBanner(
+            "Live GPS sharing requires HTTPS. Deploy on Render or open via https:// on your phone.",
+            "error"
+          );
+          return;
+        }
+
+        if (!("geolocation" in navigator)) {
+          showBanner(
+            "This browser does not support HTML5 Geolocation GPS.",
+            "error"
+          );
+          return;
+        }
+
+        const routeInputVal = normalizeRoute(el.routeInput.value);
+        if (!state.activeRoute) {
+          if (!routeInputVal || !startTrackingRoute(routeInputVal)) {
+            return;
+          }
+        } else if (routeInputVal && routeInputVal !== state.activeRoute) {
+          if (!startTrackingRoute(routeInputVal)) {
+            return;
+          }
+        }
+
+        hideBanner();
+        state.isSharingGps = true;
+        updateShareButtonUI(true);
+        acquireWakeLock();
+
+        state.geoWatchId = navigator.geolocation.watchPosition(
+          handleGeoPosition,
+          handleGeoError,
+          GEO_OPTIONS
+        );
+      }
+
+      function stopSharingGps() {
+        if (state.geoWatchId !== null && "geolocation" in navigator) {
+          navigator.geolocation.clearWatch(state.geoWatchId);
+          state.geoWatchId = null;
+        }
+        state.isSharingGps = false;
+        state.localAccuracy = null;
+        updateShareButtonUI(false);
+        releaseWakeLock();
+
+        if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+          state.ws.send(JSON.stringify({ type: "stop_sharing" }));
+        }
+      }
+
+      el.shareGpsBtn.addEventListener("click", () => {
+        if (state.isSharingGps) {
+          stopSharingGps();
+        } else {
+          startSharingGps();
+        }
+      });
+
+      // -------------------------------------------------------------------
+      // Bottom Sheet Toggle & Map Recenter
+      // -------------------------------------------------------------------
+      el.sheetToggleBtn.addEventListener("click", () => {
+        state.sheetExpanded = !state.sheetExpanded;
+        el.sheetToggleBtn.setAttribute("aria-expanded", String(state.sheetExpanded));
+        if (state.sheetExpanded) {
+          el.sheetBody.style.maxHeight = "52dvh";
+          el.sheetBody.style.opacity = "1";
+        } else {
+          el.sheetBody.style.maxHeight = "0px";
+          el.sheetBody.style.opacity = "0";
+        }
+      });
+
+      el.recenterBtn.addEventListener("click", () => {
+        if (state.busTargetLatLng) {
+          map.flyTo(state.busTargetLatLng, Math.max(map.getZoom(), 15), { duration: 0.7 });
+        } else if (state.routePolyline) {
+          map.fitBounds(state.routePolyline.getBounds(), { padding: [64, 64], maxZoom: 14 });
+        } else {
+          map.flyTo(CHENNAI_CENTER, INITIAL_ZOOM, { duration: 0.7 });
+        }
+      });
+
+      // -------------------------------------------------------------------
+      // Mobile Network Resilience (visibilitychange / online / beforeunload)
+      // -------------------------------------------------------------------
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+          if (state.isSharingGps && !state.wakeLockSentinel) {
+            acquireWakeLock();
+          }
+          if (
+            state.activeRoute &&
+            (!state.ws ||
+              state.ws.readyState === WebSocket.CLOSED ||
+              state.ws.readyState === WebSocket.CLOSING)
+          ) {
+            state.wsReconnectDelay = WS_RECONNECT_BASE_MS;
+            connectWebSocket(state.activeRoute, true);
+          }
+        }
+      });
+
+      window.addEventListener("online", () => {
+        if (state.activeRoute) {
+          state.wsReconnectDelay = WS_RECONNECT_BASE_MS;
+          connectWebSocket(state.activeRoute, true);
+        }
+      });
+
+      window.addEventListener("offline", () => {
+        setWsStatus("offline");
+        showBanner("Network offline. Will auto-reconnect when mobile data returns.", "warning");
+      });
+
+      window.addEventListener("beforeunload", () => {
+        if (state.isSharingGps) {
+          stopSharingGps();
+        }
+        disconnectWebSocket();
+      });
+
+      // -------------------------------------------------------------------
+      // PWA Install Prompt & Service Worker Registration
+      // -------------------------------------------------------------------
+      window.addEventListener("beforeinstallprompt", (event) => {
+        event.preventDefault();
+        state.deferredInstallPrompt = event;
+        el.installAppBtn.classList.remove("hidden");
+      });
+
+      el.installAppBtn.addEventListener("click", async () => {
+        if (!state.deferredInstallPrompt) return;
+        state.deferredInstallPrompt.prompt();
+        try {
+          await state.deferredInstallPrompt.userChoice;
+        } finally {
+          state.deferredInstallPrompt = null;
+          el.installAppBtn.classList.add("hidden");
+        }
+      });
+
+      window.addEventListener("appinstalled", () => {
+        state.deferredInstallPrompt = null;
+        el.installAppBtn.classList.add("hidden");
+      });
+
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
+            // Non-fatal SW registration failure
+          });
+        });
+      }
+
+      // -------------------------------------------------------------------
+      // Initial Boot
+      // -------------------------------------------------------------------
+      loadConfiguredRouteList();
+
+      const initialRouteParam = new URLSearchParams(window.location.search).get("route");
+      if (initialRouteParam) {
+        startTrackingRoute(initialRouteParam);
+      }
+    })();
+  </script>
+</body>
+</html>

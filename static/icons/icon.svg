@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="112" fill="#020617"/>
+  <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="#f59e0b" stroke-width="10" stroke-opacity="0.35"/>
+  <!-- Live signal arcs -->
+  <path d="M180 120 A110 110 0 0 1 332 120" fill="none" stroke="#10b981" stroke-width="16" stroke-linecap="round"/>
+  <path d="M214 148 A64 64 0 0 1 298 148" fill="none" stroke="#34d399" stroke-width="14" stroke-linecap="round"/>
+  <!-- Bus body -->
+  <rect x="128" y="176" width="256" height="206" rx="34" fill="#f59e0b"/>
+  <!-- Windshield -->
+  <rect x="156" y="206" width="200" height="86" rx="16" fill="#0f172a"/>
+  <!-- Route strip -->
+  <rect x="184" y="185" width="144" height="14" rx="7" fill="#0f172a"/>
+  <!-- Headlights -->
+  <circle cx="176" cy="336" r="18" fill="#fef3c7"/>
+  <circle cx="336" cy="336" r="18" fill="#fef3c7"/>
+  <!-- Grille -->
+  <rect x="218" y="328" width="76" height="16" rx="8" fill="#0f172a" fill-opacity="0.7"/>
+  <!-- Wheels -->
+  <rect x="152" y="376" width="46" height="40" rx="14" fill="#1e293b"/>
+  <rect x="314" y="376" width="46" height="40" rx="14" fill="#1e293b"/>
+</svg>
