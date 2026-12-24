@@ -1,8 +1,9 @@
-"""Views for Namma Ooru Vandi web app, API metadata, and PWA assets."""
+"""Views for Namma Ooru Vandi web app, API metadata, search, and PWA assets."""
 
 from pathlib import Path
 
 from django.conf import settings
+from django.db.models import Case, Count, IntegerField, Value, When
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.cache import cache_control
@@ -30,29 +31,31 @@ def index(request: HttpRequest) -> HttpResponse:
 
 def route_info(request: HttpRequest, route_number: str) -> JsonResponse:
     """
-    Return configured BusRoute metadata, ordered stops, and the current
-    IST scheduled timetable fallback estimate (case-insensitive).
+    Return configured BusRoute metadata, ordered stops, and IST scheduled estimate.
+
+    Never returns a dead-end 404 for valid route codes: unknown numbers are
+    auto-registered as unverified community routes (`is_verified=False`) so
+    live crowdsourced GPS sharing works immediately.
     """
     normalized = normalize_route_number(route_number)
     if not normalized:
         return JsonResponse({"error": "Invalid route number."}, status=400)
 
-    route = BusRoute.objects.filter(route_number__iexact=normalized).prefetch_related("stops").first()
+    route = (
+        BusRoute.objects.filter(route_number__iexact=normalized)
+        .prefetch_related("stops")
+        .first()
+    )
+
+    community_created = False
     if route is None:
-        return JsonResponse(
-            {
-                "route_number": normalized,
-                "origin": "",
-                "destination": "",
+        route, community_created = BusRoute.objects.get_or_create(
+            route_number=normalized,
+            defaults={
                 "is_active": True,
-                "exists": False,
-                "first_bus_time": None,
-                "last_bus_time": None,
-                "frequency_mins": None,
-                "avg_trip_duration_mins": None,
-                "stops": [],
-                "scheduled_estimate": None,
-            }
+                "is_verified": False,
+                "source": "community",
+            },
         )
 
     stops = [
@@ -65,14 +68,26 @@ def route_info(request: HttpRequest, route_number: str) -> JsonResponse:
         for stop in route.stops.all().order_by("sequence_order")
     ]
 
-    scheduled_estimate = compute_scheduled_estimate(
-        route_number=route.route_number,
-        stops=stops,
-        first_bus_time=route.first_bus_time,
-        last_bus_time=route.last_bus_time,
-        frequency_mins=route.frequency_mins,
-        avg_trip_duration_mins=route.avg_trip_duration_mins,
+    has_timetable = len(stops) > 0
+    scheduled_estimate = (
+        compute_scheduled_estimate(
+            route_number=route.route_number,
+            stops=stops,
+            first_bus_time=route.first_bus_time,
+            last_bus_time=route.last_bus_time,
+            frequency_mins=route.frequency_mins,
+            avg_trip_duration_mins=route.avg_trip_duration_mins,
+        )
+        if has_timetable
+        else None
     )
+
+    notice = None
+    if not has_timetable:
+        notice = (
+            f"Timetable not yet loaded for {route.route_number}. "
+            "Live GPS tracking is active — share location if you're on this bus!"
+        )
 
     return JsonResponse(
         {
@@ -80,33 +95,66 @@ def route_info(request: HttpRequest, route_number: str) -> JsonResponse:
             "origin": route.origin,
             "destination": route.destination,
             "is_active": route.is_active,
+            "is_verified": route.is_verified,
+            "source": route.source,
             "exists": True,
-            "first_bus_time": route.first_bus_time.strftime("%H:%M"),
-            "last_bus_time": route.last_bus_time.strftime("%H:%M"),
-            "frequency_mins": route.frequency_mins,
-            "avg_trip_duration_mins": route.avg_trip_duration_mins,
+            "community_created": community_created,
+            "has_timetable": has_timetable,
+            "notice": notice,
+            "first_bus_time": route.first_bus_time.strftime("%H:%M") if has_timetable else None,
+            "last_bus_time": route.last_bus_time.strftime("%H:%M") if has_timetable else None,
+            "frequency_mins": route.frequency_mins if has_timetable else None,
+            "avg_trip_duration_mins": route.avg_trip_duration_mins if has_timetable else None,
             "stops": stops,
             "scheduled_estimate": scheduled_estimate,
         }
     )
 
 
-def route_list(request: HttpRequest) -> JsonResponse:
-    """Return list of configured active BusRoute entries for search autocomplete."""
+def route_search(request: HttpRequest) -> JsonResponse:
+    """
+    Fast case-insensitive autocomplete endpoint (`/api/routes/search/?q=`).
+
+    Prioritizes prefix matches (`21` -> `21G`) before substring matches
+    (`70` -> `M70`, `570`).
+    """
     query = normalize_route_number(request.GET.get("q", ""))
-    qs = BusRoute.objects.filter(is_active=True)
+    qs = BusRoute.objects.filter(is_active=True).annotate(stop_count=Count("stops"))
+
     if query:
-        qs = qs.filter(route_number__icontains=query)
-    routes = list(
-        qs.order_by("route_number").values(
-            "route_number",
-            "origin",
-            "destination",
-            "frequency_mins",
-            "avg_trip_duration_mins",
-        )[:25]
-    )
-    return JsonResponse({"routes": routes})
+        qs = (
+            qs.filter(route_number__icontains=query)
+            .annotate(
+                match_rank=Case(
+                    When(route_number__iexact=query, then=Value(0)),
+                    When(route_number__istartswith=query, then=Value(1)),
+                    default=Value(2),
+                    output_field=IntegerField(),
+                )
+            )
+            .order_by("match_rank", "-is_verified", "route_number")
+        )
+    else:
+        qs = qs.order_by("-is_verified", "route_number")
+
+    routes = [
+        {
+            "route_number": r.route_number,
+            "origin": r.origin,
+            "destination": r.destination,
+            "is_verified": r.is_verified,
+            "source": r.source,
+            "stop_count": r.stop_count,
+            "frequency_mins": r.frequency_mins,
+        }
+        for r in qs[:15]
+    ]
+    return JsonResponse({"query": query, "routes": routes})
+
+
+def route_list(request: HttpRequest) -> JsonResponse:
+    """Return list of configured active BusRoute entries for autocomplete."""
+    return route_search(request)
 
 
 def health_check(request: HttpRequest) -> JsonResponse:

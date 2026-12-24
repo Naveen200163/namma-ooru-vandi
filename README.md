@@ -112,6 +112,26 @@ This repository includes `Procfile` and `render.yaml`.
 
 ---
 
+## Bulk Import All City Routes (GTFS / CSV / OpenStreetMap)
+
+Scale beyond the 6 baseline routes without editing code:
+
+```bash
+# 1. Import a standard GTFS zip archive or directory
+python manage.py import_gtfs path/to/chennai_gtfs.zip
+
+# 2. Import a simple CSV (route_number,origin,destination,stop_name,latitude,longitude,sequence_order)
+python manage.py import_gtfs path/to/routes.csv
+python manage.py import_gtfs path/to/routes.csv --clear-old
+
+# 3. Sync Chennai MTC bus route relations directly from OpenStreetMap Overpass API
+python manage.py fetch_osm_mtc
+```
+
+You can also upload GTFS `.zip` or `.csv` files directly from the browser at **`/admin/tracker/busroute/import/`** (click **Import GTFS / CSV** in Django Admin), verify community-submitted routes, and bulk-export routes/stops to CSV.
+
+---
+
 ## Running Tests
 
 ```bash

@@ -171,6 +171,8 @@ class Command(BaseCommand):
                     "frequency_mins": spec["frequency_mins"],
                     "avg_trip_duration_mins": spec["avg_trip_duration_mins"],
                     "is_active": True,
+                    "is_verified": True,
+                    "source": "seed",
                 },
             )
             route_count += 1

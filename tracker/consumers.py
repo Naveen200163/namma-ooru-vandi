@@ -258,7 +258,11 @@ def _persist_live_ping(
     """Create route record on demand and store a validated real GPS ping."""
     route, _ = BusRoute.objects.get_or_create(
         route_number=route_number,
-        defaults={"is_active": True},
+        defaults={
+            "is_active": True,
+            "is_verified": False,
+            "source": "community",
+        },
     )
     ts = datetime.fromtimestamp(timestamp_epoch, tz=dt_timezone.utc)
     LiveBusPing.objects.create(

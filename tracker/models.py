@@ -37,11 +37,26 @@ class BusRoute(models.Model):
         help_text="Estimated end-to-end trip duration in minutes.",
     )
     is_active = models.BooleanField(default=True)
+    is_verified = models.BooleanField(
+        default=True,
+        db_index=True,
+        help_text="Uncheck for community-created routes awaiting admin review.",
+    )
+    source = models.CharField(
+        max_length=32,
+        default="seed",
+        db_index=True,
+        help_text="Data origin: seed, gtfs, csv, osm, community, or admin.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["route_number"]
+        indexes = [
+            models.Index(fields=["route_number"], name="idx_route_number"),
+            models.Index(fields=["is_active", "is_verified"], name="idx_route_active_ver"),
+        ]
         verbose_name = "Bus Route"
         verbose_name_plural = "Bus Routes"
 
@@ -76,6 +91,9 @@ class BusStop(models.Model):
 
     class Meta:
         ordering = ["route", "sequence_order"]
+        indexes = [
+            models.Index(fields=["route", "sequence_order"], name="idx_stop_route_seq"),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=["route", "sequence_order"],

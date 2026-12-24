@@ -1,0 +1,36 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block content %}
+<div style="max-width: 680px; margin: 16px 0;">
+  <h1>Import GTFS / CSV Transit Data</h1>
+  <p>
+    Upload a standard <strong>GTFS <code>.zip</code></strong> archive
+    (<code>routes.txt</code>, <code>stops.txt</code>, <code>trips.txt</code>, <code>stop_times.txt</code>, optional <code>calendar.txt</code>)
+    or a <strong>CSV file</strong> with columns:
+    <code>route_number,origin,destination,stop_name,latitude,longitude,sequence_order</code>.
+  </p>
+
+  <form method="post" enctype="multipart/form-data" style="margin-top: 20px; padding: 20px; border: 1px solid #444; border-radius: 6px;">
+    {% csrf_token %}
+    <div style="margin-bottom: 16px;">
+      <label for="id_data_file" style="display: block; font-weight: bold; margin-bottom: 6px;">
+        GTFS ZIP or CSV File
+      </label>
+      <input type="file" name="data_file" id="id_data_file" accept=".zip,.csv" required />
+    </div>
+
+    <div style="margin-bottom: 18px;">
+      <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer;">
+        <input type="checkbox" name="clear_old" value="1" />
+        <span>Clear all existing routes &amp; stops before importing (atomic replace)</span>
+      </label>
+    </div>
+
+    <div style="display: flex; gap: 12px;">
+      <button type="submit" class="button default">Upload &amp; Import</button>
+      <a href="{% url 'admin:tracker_busroute_changelist' %}" class="button cancel-link">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

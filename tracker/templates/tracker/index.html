@@ -345,7 +345,7 @@
       aria-label="Bus tracking controls"
       class="relative z-20 w-full max-w-2xl mx-auto px-2 sm:px-3 safe-bottom"
     >
-      <div class="rounded-t-3xl sm:rounded-3xl bg-slate-950/95 backdrop-blur-lg border border-slate-800/95 shadow-[0_-12px_40px_rgba(0,0,0,0.65)] overflow-hidden">
+      <div class="rounded-t-3xl sm:rounded-3xl bg-slate-950/95 backdrop-blur-lg border border-slate-800/95 shadow-[0_-12px_40px_rgba(0,0,0,0.65)] overflow-visible">
         <!-- Sheet Collapse Handle -->
         <button
           id="sheetToggleBtn"
@@ -376,23 +376,32 @@
             {% endfor %}
           </div>
 
-          <!-- Route Search Row + Track Button -->
-          <form id="trackForm" class="flex items-stretch gap-2" autocomplete="off">
+          <!-- Route Search Row + Debounced Autocomplete Dropdown + Track Button -->
+          <form id="trackForm" class="relative flex items-stretch gap-2" autocomplete="off">
             <div class="relative flex-1 min-w-0">
               <label for="routeInput" class="sr-only">Bus route number</label>
               <input
                 id="routeInput"
                 name="route"
                 type="text"
-                list="configuredRoutes"
                 inputmode="text"
                 maxlength="20"
                 autocapitalize="characters"
                 spellcheck="false"
-                placeholder="Route e.g. 70V, 21G, M70"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded="false"
+                aria-controls="autocompleteDropdown"
+                placeholder="Route e.g. 70V, 21G, 11G"
                 class="w-full h-11 px-3.5 rounded-2xl bg-slate-900 border border-slate-700 focus:border-amber-400 focus:ring-2 focus:ring-amber-400/25 outline-none text-slate-50 placeholder-slate-500 font-bold text-base uppercase tracking-wider transition"
               />
-              <datalist id="configuredRoutes"></datalist>
+              <!-- Floating upward dropdown so mobile keyboard never hides suggestions -->
+              <ul
+                id="autocompleteDropdown"
+                role="listbox"
+                aria-label="Matching bus routes"
+                class="hidden absolute left-0 right-0 bottom-full mb-2 max-h-56 overflow-y-auto rounded-2xl bg-slate-900/98 backdrop-blur-md border border-slate-700 shadow-2xl divide-y divide-slate-800/80 z-40"
+              ></ul>
             </div>
             <button
               id="trackBtn"
@@ -606,6 +615,10 @@
         deferredInstallPrompt: null,
         sheetExpanded: true,
         timelineExpanded: false,
+
+        searchDebounceTimer: null,
+        autocompleteItems: [],
+        autocompleteIndex: -1,
       };
 
       // -------------------------------------------------------------------
@@ -614,7 +627,7 @@
       const el = {
         routeChips: document.querySelectorAll("[data-route-chip]"),
         routeInput: document.getElementById("routeInput"),
-        configuredRoutes: document.getElementById("configuredRoutes"),
+        autocompleteDropdown: document.getElementById("autocompleteDropdown"),
         trackForm: document.getElementById("trackForm"),
         activeRouteBadge: document.getElementById("activeRouteBadge"),
         trackingModeBadge: document.getElementById("trackingModeBadge"),
@@ -1108,23 +1121,121 @@
       // -------------------------------------------------------------------
       // Route Metadata, Polyline & Scheduled Fallback (/api/route/<route>/)
       // -------------------------------------------------------------------
-      async function loadConfiguredRouteList() {
+      // -------------------------------------------------------------------
+      // Debounced Autocomplete Search (`/api/routes/search/?q=`)
+      // -------------------------------------------------------------------
+      function closeAutocomplete() {
+        el.autocompleteDropdown.classList.add("hidden");
+        el.autocompleteDropdown.innerHTML = "";
+        el.routeInput.setAttribute("aria-expanded", "false");
+        state.autocompleteItems = [];
+        state.autocompleteIndex = -1;
+      }
+
+      function renderAutocomplete(routes, query) {
+        el.autocompleteDropdown.innerHTML = "";
+        state.autocompleteItems = routes || [];
+        state.autocompleteIndex = -1;
+
+        if (state.autocompleteItems.length === 0) {
+          if (query) {
+            const li = document.createElement("li");
+            li.className = "px-3.5 py-2.5 text-xs text-slate-300 cursor-pointer hover:bg-slate-800/80 transition";
+            li.innerHTML = `<span class="font-extrabold text-amber-300">${query}</span> <span class="text-slate-400">— Start live crowd-tracked room</span>`;
+            li.addEventListener("mousedown", (e) => {
+              e.preventDefault();
+              closeAutocomplete();
+              startTrackingRoute(query);
+            });
+            el.autocompleteDropdown.appendChild(li);
+            el.autocompleteDropdown.classList.remove("hidden");
+            el.routeInput.setAttribute("aria-expanded", "true");
+          } else {
+            closeAutocomplete();
+          }
+          return;
+        }
+
+        state.autocompleteItems.forEach((route, idx) => {
+          const li = document.createElement("li");
+          li.setAttribute("role", "option");
+          li.dataset.index = String(idx);
+          li.className =
+            "px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-800/90 active:bg-slate-800 transition";
+
+          const left = document.createElement("div");
+          left.className = "flex items-center gap-2 min-w-0";
+
+          const badge = document.createElement("span");
+          badge.className =
+            "shrink-0 px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-extrabold tracking-wide";
+          badge.textContent = route.route_number;
+          left.appendChild(badge);
+
+          const desc = document.createElement("span");
+          desc.className = "text-xs text-slate-300 truncate";
+          desc.textContent =
+            route.origin && route.destination
+              ? `${route.origin} → ${route.destination}`
+              : route.stop_count > 0
+                ? `${route.stop_count} stops`
+                : "Community live route";
+          left.appendChild(desc);
+
+          const right = document.createElement("span");
+          right.className = "shrink-0 text-[10px] font-semibold";
+          if (!route.is_verified) {
+            right.className += " text-sky-300 bg-sky-500/15 border border-sky-400/30 px-1.5 py-0.5 rounded";
+            right.textContent = "Community";
+          } else if (route.stop_count > 0) {
+            right.className += " text-slate-400 tabular-nums";
+            right.textContent = `${route.stop_count} stops`;
+          }
+
+          li.append(left, right);
+          li.addEventListener("mousedown", (e) => {
+            e.preventDefault();
+            closeAutocomplete();
+            startTrackingRoute(route.route_number);
+          });
+          el.autocompleteDropdown.appendChild(li);
+        });
+
+        el.autocompleteDropdown.classList.remove("hidden");
+        el.routeInput.setAttribute("aria-expanded", "true");
+      }
+
+      function highlightAutocompleteItem(nextIdx) {
+        const children = el.autocompleteDropdown.querySelectorAll("li[role='option']");
+        if (children.length === 0) return;
+        const wrapped = ((nextIdx % children.length) + children.length) % children.length;
+        state.autocompleteIndex = wrapped;
+        children.forEach((node, idx) => {
+          node.classList.toggle("bg-slate-800", idx === wrapped);
+        });
+      }
+
+      async function fetchAutocompleteSuggestions(query) {
         try {
-          const res = await fetch("/api/routes/");
+          const res = await fetch(`/api/routes/search/?q=${encodeURIComponent(query)}`);
           if (!res.ok) return;
           const data = await res.json();
-          el.configuredRoutes.innerHTML = "";
-          (data.routes || []).forEach((route) => {
-            const opt = document.createElement("option");
-            opt.value = route.route_number;
-            if (route.origin || route.destination) {
-              opt.label = `${route.origin || "?"} → ${route.destination || "?"}`;
-            }
-            el.configuredRoutes.appendChild(opt);
-          });
+          if (normalizeRoute(el.routeInput.value) === query) {
+            renderAutocomplete(data.routes || [], query);
+          }
         } catch {
-          // Offline or unreachable
+          // Offline or unreachable; user can still submit any route number
         }
+      }
+
+      function scheduleAutocomplete(rawVal) {
+        const query = normalizeRoute(rawVal);
+        if (state.searchDebounceTimer) {
+          clearTimeout(state.searchDebounceTimer);
+        }
+        state.searchDebounceTimer = setTimeout(() => {
+          fetchAutocompleteSuggestions(query);
+        }, 180);
       }
 
       function drawRouteStopsAndPolyline(stops, fitMap = true) {
@@ -1227,13 +1338,17 @@
 
           if (data.origin && data.destination) {
             el.routeMetaText.textContent = `${data.origin} → ${data.destination}`;
-          } else if (data.exists && stops.length === 0) {
-            el.routeMetaText.textContent = "No stops configured";
-          } else if (!data.exists) {
-            el.routeMetaText.textContent = "Custom route";
+          } else if (!data.has_timetable) {
+            el.routeMetaText.textContent = "Community live room";
           }
 
           drawRouteStopsAndPolyline(stops, fitMap);
+
+          if (data.notice && !state.liveActive) {
+            showBanner(data.notice, "info");
+          } else if (data.has_timetable && (el.bannerMessage.textContent || "").includes("Timetable not yet loaded")) {
+            hideBanner();
+          }
 
           if (data.scheduled_estimate && !state.liveActive) {
             applyScheduledEstimate(data.scheduled_estimate);
@@ -1516,10 +1631,42 @@
             );
           }
         }
+        scheduleAutocomplete(normalized);
+      });
+
+      el.routeInput.addEventListener("focus", () => {
+        scheduleAutocomplete(el.routeInput.value);
+      });
+
+      el.routeInput.addEventListener("keydown", (event) => {
+        if (el.autocompleteDropdown.classList.contains("hidden")) return;
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          highlightAutocompleteItem(state.autocompleteIndex + 1);
+        } else if (event.key === "ArrowUp") {
+          event.preventDefault();
+          highlightAutocompleteItem(state.autocompleteIndex - 1);
+        } else if (event.key === "Escape") {
+          closeAutocomplete();
+        } else if (event.key === "Enter" && state.autocompleteIndex >= 0) {
+          const picked = state.autocompleteItems[state.autocompleteIndex];
+          if (picked) {
+            event.preventDefault();
+            closeAutocomplete();
+            startTrackingRoute(picked.route_number);
+          }
+        }
+      });
+
+      document.addEventListener("click", (event) => {
+        if (!el.trackForm.contains(event.target)) {
+          closeAutocomplete();
+        }
       });
 
       el.trackForm.addEventListener("submit", (event) => {
         event.preventDefault();
+        closeAutocomplete();
         startTrackingRoute(el.routeInput.value);
         el.routeInput.blur();
       });
@@ -1827,8 +1974,6 @@
           "warning"
         );
       }
-
-      loadConfiguredRouteList();
 
       const initialRouteParam = new URLSearchParams(window.location.search).get("route");
       if (initialRouteParam) {
